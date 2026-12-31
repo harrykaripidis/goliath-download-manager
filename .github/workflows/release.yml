@@ -1,0 +1,183 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish, e.g. v1.0.0 (defaults to v<package.json version>)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    name: Build & publish Windows release
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Set up Rust (stable MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri -> target
+            native-host -> target
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Resolve version and release tag
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG}"
+            if [ -z "${TAG}" ]; then TAG="v${VERSION}"; fi
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          if [ "${TAG}" != "v${VERSION}" ]; then
+            echo "::error::Tag '${TAG}' does not match package.json version '${VERSION}' (expected v${VERSION}). Bump versions and tag again."
+            exit 1
+          fi
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "Releasing ${TAG} (version ${VERSION})"
+
+      - name: Build browser extensions
+        run: npm run extensions:build
+
+      - name: Build native host sidecar
+        run: npm run sidecar:prepare
+
+      - name: Build Tauri app and NSIS installer
+        run: npm run tauri:build
+
+      - name: Build portable ZIP
+        run: npm run portable:make
+
+      - name: Prepare release manifest and checksums
+        shell: bash
+        run: npm run release:prepare -- --tag "$TAG"
+
+      - name: Verify release manifest and checksums
+        shell: bash
+        run: node scripts/release-manifest.mjs --check --version "$VERSION" --tag "$TAG"
+
+      - name: Build release body
+        shell: bash
+        run: |
+          set -euo pipefail
+          BODY="${RUNNER_TEMP}/release-body.md"
+          NOTES_FILE="docs/release-notes/v${VERSION}.md"
+          if [ -f "$NOTES_FILE" ]; then
+            cat "$NOTES_FILE" > "$BODY"
+          else
+            printf 'Goliath Download Manager %s\n' "${VERSION}" > "$BODY"
+          fi
+          {
+            echo ""
+            echo "SHA-256 checksums"
+            echo ""
+            echo '```'
+            cat release/SHA256SUMS.txt
+            echo '```'
+            echo ""
+            echo "Verify downloads with \`Get-FileHash <file> -Algorithm SHA256\` (PowerShell) or \`sha256sum -c SHA256SUMS.txt\` (Linux/macOS). The in-app updater reads \`latest.json\` from this release."
+          } >> "$BODY"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: goliath-release-assets
+          path: |
+            release/*.exe
+            release/*.zip
+            release/*.xpi
+            release/latest.json
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ASSETS=(
+            "release/GoliathDownloadManager-${VERSION}-Setup-x64.exe"
+            "release/GoliathDownloadManager-${VERSION}-portable-x64.zip"
+            "release/goliath-chrome-${VERSION}.zip"
+            "release/goliath-firefox-${VERSION}.zip"
+            "release/goliath-firefox-${VERSION}.xpi"
+            "release/latest.json"
+            "release/SHA256SUMS.txt"
+          )
+          TITLE="Goliath Download Manager ${VERSION}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists; updating notes and re-uploading assets."
+            gh release edit "$TAG" --title "$TITLE" --notes-file "${RUNNER_TEMP}/release-body.md"
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+          else
+            CREATE_ARGS=(--title "$TITLE" --notes-file "${RUNNER_TEMP}/release-body.md")
+            if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
+              CREATE_ARGS+=(--target "${GITHUB_SHA}")
+            fi
+            if [[ "${VERSION}" == *-* ]]; then
+              CREATE_ARGS+=(--prerelease --latest=false)
+            fi
+            gh release create "$TAG" "${ASSETS[@]}" "${CREATE_ARGS[@]}"
+          fi
+          echo "Published release ${TAG}."
+          echo "Updater manifest: https://github.com/harrykaripidis/goliath-download-manager/releases/latest/download/latest.json"
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Goliath Download Manager release"
+            echo ""
+            echo "- Tag: \`${TAG:-unknown}\`"
+            echo "- Version: \`${VERSION:-unknown}\`"
+            if [ -f release/SHA256SUMS.txt ]; then
+              echo ""
+              echo "### SHA-256 checksums"
+              echo '```'
+              cat release/SHA256SUMS.txt
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

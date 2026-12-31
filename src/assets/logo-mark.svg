@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="goliath-mark-title">
+  <title id="goliath-mark-title">Goliath Download Manager</title>
+  <defs>
+    <linearGradient id="gm-glyph" x1="84" y1="62" x2="432" y2="454" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4F7CFF"/>
+      <stop offset="0.5" stop-color="#22D3EE"/>
+      <stop offset="1" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <linearGradient id="gm-rim" x1="48" y1="40" x2="464" y2="480" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7EA2FF"/>
+      <stop offset="0.55" stop-color="#22D3EE"/>
+      <stop offset="1" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <radialGradient id="gm-base" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(250 220) rotate(90) scale(255)">
+      <stop stop-color="#27336B"/>
+      <stop offset="0.62" stop-color="#101833"/>
+      <stop offset="1" stop-color="#0B1020"/>
+    </radialGradient>
+    <radialGradient id="gm-violet" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(408 108) rotate(124) scale(240)">
+      <stop stop-color="#8B5CF6" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#8B5CF6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gm-cyan" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(104 424) rotate(-48) scale(260)">
+      <stop stop-color="#22D3EE" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#22D3EE" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="gm-shadow" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="10" stdDeviation="11" flood-color="#020617" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+
+  <!-- Obsidian monolith tile -->
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="#0B1020"/>
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="url(#gm-base)"/>
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="url(#gm-violet)"/>
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="url(#gm-cyan)"/>
+  <rect x="25" y="25" width="462" height="462" rx="107" fill="none" stroke="url(#gm-rim)" stroke-width="6" opacity="0.88"/>
+  <rect x="35" y="35" width="442" height="442" rx="97" fill="none" stroke="#FFFFFF" stroke-opacity="0.075" stroke-width="2"/>
+
+  <!-- Monolith G whose right stem descends into a download arrow -->
+  <g fill="url(#gm-glyph)" filter="url(#gm-shadow)">
+    <path d="M 294.18 76.09 A 166 166 0 1 0 398 230 L 318 230 A 86 86 0 1 1 264.22 150.26 Z"/>
+    <path d="M 218 190 H 398 V 352 H 454 L 358 448 L 262 352 H 318 V 270 H 218 Z"/>
+  </g>
+</svg>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Goliath Download Manager mark">
+  <defs>
+    <linearGradient id="gmt-glyph" x1="84" y1="62" x2="432" y2="454" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4F7CFF"/><stop offset="0.5" stop-color="#22D3EE"/><stop offset="1" stop-color="#8B5CF6"/>
+    </linearGradient>
+  </defs>
+  <!-- Gradient G-arrow glyph on transparent background (for dark surfaces) -->
+  <g fill="url(#gmt-glyph)">
+    <path d="M 294.18 76.09 A 166 166 0 1 0 398 230 L 318 230 A 86 86 0 1 1 264.22 150.26 Z"/>
+    <path d="M 218 190 H 398 V 352 H 454 L 358 448 L 262 352 H 318 V 270 H 218 Z"/>
+  </g>
+</svg>

@@ -1,0 +1,46 @@
+{
+  "name": "goliath-download-manager",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Goliath Download Manager — a fast, modern multi-threaded download manager with browser integration, built with Rust and Tauri.",
+  "license": "MIT",
+  "author": "Harry Karipidis",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "test": "vitest run && node --test tests/extensions.test.mjs",
+    "test:frontend": "vitest run",
+    "test:extensions": "node --test tests/extensions.test.mjs",
+    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml && cargo test --manifest-path native-host/Cargo.toml",
+    "sidecar:prepare": "node scripts/prepare-sidecar.mjs",
+    "tauri:dev": "npm run sidecar:prepare && tauri dev",
+    "tauri:build": "npm run sidecar:prepare && tauri build",
+    "extensions:build": "node scripts/build-extensions.mjs",
+    "brand:build": "node scripts/generate-brand-assets.mjs",
+    "portable:make": "node scripts/make-portable.mjs",
+    "release:prepare": "node scripts/release.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^6.0.2",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "lucide-react": "^1.98.0",
+    "motion": "^15.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "sharp": "^0.35.6",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

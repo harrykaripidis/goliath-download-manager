@@ -1,0 +1,36 @@
+# dependencies
+node_modules/
+
+# frontend builds and caches
+dist/
+dist-ssr/
+*.local
+*.tsbuildinfo
+coverage/
+.vitest/
+
+# rust / tauri build output
+src-tauri/target/
+src-tauri/gen/
+src-tauri/binaries/
+native-host/target/
+target/
+
+# generated release artifacts (installer, portable zip, latest.json, SHA256SUMS.txt, ...)
+release/
+extensions/dist/
+
+# misc
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
+
+# NOTE: keep these tracked
+#   package-lock.json
+#   public/
+#   assets/
+#   docs/screenshots/
+#   docs/release-notes/
+#   extensions/chrome/ and extensions/firefox/ (complete, committed extension sources)

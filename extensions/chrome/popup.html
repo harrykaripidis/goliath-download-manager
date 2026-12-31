@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Goliath Download Manager</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <img class="brand-mark" src="icons/icon48.png" alt="" width="38" height="38">
+        <div class="brand-copy">
+          <div class="brand-name">Goliath</div>
+          <div class="brand-sub">Download Manager</div>
+        </div>
+      </div>
+      <span class="version-chip" id="versionChip">v1.0.0</span>
+    </header>
+
+    <main class="stack">
+      <!-- Connection status -->
+      <section class="card status-card" id="statusCard" data-state="checking" aria-live="polite">
+        <div class="status-row">
+          <span class="status-dot" aria-hidden="true"></span>
+          <div class="status-copy">
+            <div class="status-title" id="statusTitle">Checking connection…</div>
+            <div class="status-detail" id="statusDetail">Looking for the Goliath desktop app.</div>
+          </div>
+          <button type="button" class="icon-btn" id="refreshBtn" aria-label="Check connection again" title="Check again">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 12a8 8 0 1 1-2.34-5.66"/>
+              <path d="M20 4v5h-5"/>
+            </svg>
+          </button>
+        </div>
+        <div class="status-extra" id="statusExtra" hidden></div>
+      </section>
+
+      <!-- Site access (shown only when host permissions are not granted, e.g. on Firefox) -->
+      <section class="card access-card" id="accessCard" hidden>
+        <div class="access-copy">
+          <div class="access-title">Site access needed</div>
+          <p class="access-detail" id="accessDetail">Allow Goliath to watch download responses and read cookies for links on websites.</p>
+        </div>
+        <button type="button" class="btn btn-small btn-secondary" id="grantBtn">Grant access</button>
+      </section>
+
+      <!-- Capture toggles -->
+      <section class="card" id="captureCard">
+        <div class="section-head">
+          <div class="section-label">Capture</div>
+          <span class="saved-flash" id="savedFlash" aria-hidden="true">Saved</span>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-copy">
+            <div class="toggle-title" id="autoCaptureLabel">Auto-capture browser downloads</div>
+            <p class="toggle-help">Cancel browser downloads and send them straight to Goliath.</p>
+          </div>
+          <button type="button" class="switch" id="autoCaptureToggle" role="switch" aria-checked="true" aria-labelledby="autoCaptureLabel">
+            <span class="switch-thumb"></span>
+          </button>
+        </div>
+        <div class="divider" role="presentation"></div>
+        <div class="toggle-row">
+          <div class="toggle-copy">
+            <div class="toggle-title" id="captureLinksLabel">Capture download links from requests</div>
+            <p class="toggle-help">Add downloadable files found in pages to Goliath's Link Grabber.</p>
+          </div>
+          <button type="button" class="switch" id="captureLinksToggle" role="switch" aria-checked="true" aria-labelledby="captureLinksLabel">
+            <span class="switch-thumb"></span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Current page -->
+      <section class="card">
+        <div class="section-label">Current page</div>
+        <div class="page-row">
+          <span class="page-glyph" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M3 12h18"/>
+              <path d="M12 3a14 14 0 0 1 0 18"/>
+              <path d="M12 3a14 14 0 0 0 0 18"/>
+            </svg>
+          </span>
+          <div class="page-copy">
+            <div class="page-host" id="pageHost">No active page</div>
+            <div class="page-url" id="pageUrl">Switch to a website tab to send it to Goliath.</div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary" id="sendPageBtn" disabled>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 4v11"/>
+            <path d="m7.5 10.5 4.5 4.5 4.5-4.5"/>
+            <path d="M5 20h14"/>
+          </svg>
+          <span id="sendPageLabel">Send this page to Goliath</span>
+        </button>
+        <div class="feedback" id="sendFeedback" role="status" aria-live="polite" hidden></div>
+      </section>
+
+      <!-- Recent handoffs -->
+      <section class="card recent-card">
+        <div class="card-head">
+          <div class="section-label">Recent handoffs</div>
+          <button type="button" class="text-btn" id="clearRecentBtn" hidden>Clear</button>
+        </div>
+        <ul class="recent-list" id="recentList" aria-live="polite"></ul>
+        <div class="empty" id="recentEmpty">
+          <span class="empty-glyph" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3v12"/>
+              <path d="m7 11 5 5 5-5"/>
+              <path d="M5 20h14"/>
+            </svg>
+          </span>
+          <p class="empty-title">Nothing here yet</p>
+          <p class="empty-text">Captured downloads, links found in pages, and pages you send will show up here.</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span class="footer-dot" aria-hidden="true"></span>
+      <span>Setup and app capture settings live in Goliath &rarr; Extensions</span>
+    </footer>
+  </div>
+
+  <template id="recentItemTemplate">
+    <li class="recent-item">
+      <span class="recent-glyph" aria-hidden="true"></span>
+      <div class="recent-main">
+        <div class="recent-top">
+          <span class="recent-name"></span>
+          <span class="pill"></span>
+        </div>
+        <div class="recent-meta"></div>
+        <div class="recent-note" hidden></div>
+      </div>
+    </li>
+  </template>
+
+  <script src="common.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

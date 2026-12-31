@@ -1,0 +1,6 @@
+{
+  "name": "goliath-extensions",
+  "private": true,
+  "description": "Shared sources for the Goliath Download Manager browser extensions (CommonJS for Node tooling/tests; the browser builds are copied into extensions/chrome and extensions/firefox).",
+  "type": "commonjs"
+}

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="ring" x1="52" y1="28" x2="462" y2="484" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4F7CFF"/>
+      <stop offset="0.55" stop-color="#22D3EE"/>
+      <stop offset="1" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="88" y1="64" x2="420" y2="452" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5F8EFF"/>
+      <stop offset="0.5" stop-color="#27D6EF"/>
+      <stop offset="1" stop-color="#9A6BFF"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(150 96) rotate(46) scale(420)">
+      <stop stop-color="#4F7CFF" stop-opacity="0.5"/>
+      <stop offset="0.62" stop-color="#0B1020" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="#0B1020"/>
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="url(#glow)"/>
+  <rect x="22" y="22" width="468" height="468" rx="110" stroke="url(#ring)" stroke-width="18"/>
+  <path d="M352 176C326 144 286 124 240 124C170 124 112 182 112 256C112 330 170 388 240 388C298 388 346 352 364 300H252V244H404V300C396 362 336 444 240 444C134 444 56 360 56 256C56 152 134 68 240 68C302 68 356 94 390 136L352 176Z" fill="url(#mark)"/>
+  <path d="M318 238V332M318 332L272 286M318 332L364 286" stroke="#F8FBFF" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
