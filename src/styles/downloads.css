@@ -333,6 +333,29 @@
   flex-shrink: 0;
 }
 
+.dl-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.dl-note svg {
+  flex-shrink: 0;
+  color: var(--accent-text);
+  opacity: 0.9;
+}
+
+.dl-note-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .dl-bar {
   display: block;
   padding: 1px 0;
@@ -908,17 +931,75 @@
 
 .info-row dd {
   margin: 0;
+  min-width: 0;
   color: var(--text-2);
   font-weight: 550;
   text-align: right;
+  overflow-wrap: anywhere;
 }
 
-/* Per-segment breakdown list (the only place individual segment progress is shown) */
+.info-row.is-note {
+  flex-direction: column;
+  gap: 3px;
+}
+
+.info-row.is-note dd {
+  color: var(--text);
+  text-align: left;
+}
+
+/* ── File map (segments, only while a download is unfinished) ───────────── */
+
+.file-map-bar {
+  display: flex;
+  gap: 2px;
+  height: 20px;
+  border-radius: 7px;
+}
+
+.file-map-block {
+  position: relative;
+  display: block;
+  min-width: 4px;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--seg-color) 20%, var(--track));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--seg-color) 24%, transparent);
+}
+
+.file-map-fill {
+  position: relative;
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 5px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--seg-color) 72%, #fff), var(--seg-color));
+  transition: width 0.35s linear;
+}
+
+.file-map-block.is-active .file-map-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 15%, rgba(255, 255, 255, 0.45) 50%, transparent 85%);
+  transform: translateX(-100%);
+  animation: pbar-shine 1.8s linear infinite;
+}
+
+.file-map-bar.is-failed .file-map-block {
+  background: color-mix(in srgb, var(--seg-color) 14%, rgba(251, 113, 133, 0.1));
+}
+
+.file-map-bar.is-paused .file-map-fill {
+  opacity: 0.85;
+}
+
 .seg-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 204px;
+  max-height: 248px;
   padding: 6px;
   overflow-y: auto;
   border-radius: 12px;
@@ -928,13 +1009,15 @@
 
 .seg-row {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) 42px 32px 52px;
+  grid-template-columns: 8px 22px minmax(0, 1fr) auto auto auto;
   align-items: center;
-  gap: 5px;
-  padding: 5px 6px;
-  border-radius: 7px;
+  column-gap: 6px;
+  row-gap: 5px;
+  padding: 6px 6px 7px;
+  border-radius: 8px;
   color: var(--text-2);
   font-size: 10.5px;
+  line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }
 
@@ -942,11 +1025,24 @@
   background: var(--row-hover);
 }
 
+.seg-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--seg-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--seg-color) 20%, transparent);
+}
+
+.seg-row.is-active .seg-dot {
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--seg-color) 24%, transparent),
+    0 0 8px color-mix(in srgb, var(--seg-color) 60%, transparent);
+}
+
 .seg-idx {
   color: var(--text-3);
+  font-weight: 600;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .seg-range {
@@ -956,33 +1052,21 @@
   text-overflow: ellipsis;
 }
 
-.seg-mini {
-  display: block;
-  height: 5px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--track);
+.seg-speed {
+  min-width: 52px;
+  color: var(--text-3);
+  font-weight: 550;
+  text-align: right;
+  white-space: nowrap;
 }
 
-.seg-mini-fill {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #4f7cff, #22d3ee);
-  opacity: 0.72;
-  transition: width 0.32s linear;
-}
-
-.seg-mini-fill.is-active {
-  opacity: 1;
-}
-
-.seg-mini-fill.is-done {
-  opacity: 1;
-  background: linear-gradient(90deg, #4f7cff, #22d3ee 60%, #34d399);
+.seg-speed.is-live {
+  color: var(--text);
+  font-weight: 650;
 }
 
 .seg-pct {
+  min-width: 30px;
   color: var(--text);
   font-weight: 650;
   text-align: right;
@@ -1002,6 +1086,24 @@
 
 .seg-state.is-done {
   color: var(--success);
+}
+
+.seg-mini {
+  grid-column: 2 / -1;
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--track);
+}
+
+.seg-mini-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--seg-color) 60%, transparent), var(--seg-color));
+  opacity: 0.9;
+  transition: width 0.35s linear;
 }
 
 /* Category select + path boxes */

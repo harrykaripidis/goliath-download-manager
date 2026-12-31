@@ -569,7 +569,7 @@ test("isBinaryMime distinguishes specific types from generic octet-stream and st
 test("constants match the specification", () => {
   assert.equal(common.NATIVE_HOST, "com.goliath.download_manager");
   assert.equal(SPEC_HOST, "com.goliath.download_manager");
-  assert.equal(common.VERSION, "1.0.0");
+  assert.equal(common.VERSION, "1.1.0");
   assert.equal(common.MAX_RECENT, 10);
   assert.deepEqual(common.DEFAULT_SETTINGS, { autoCapture: true, captureLinks: true });
   assert.equal(common.STORAGE_KEYS.settings, "goliath.settings");
@@ -601,10 +601,10 @@ test("native message builders produce { id, type, payload } frames", () => {
 });
 
 test("normalizeBridgeResponse handles success, host errors and malformed replies", () => {
-  assert.deepEqual(common.normalizeBridgeResponse({ id: "a", ok: true, data: { version: "1.0.0" } }, "fallback"), {
+  assert.deepEqual(common.normalizeBridgeResponse({ id: "a", ok: true, data: { version: "1.1.0" } }, "fallback"), {
     id: "a",
     ok: true,
-    data: { version: "1.0.0" },
+    data: { version: "1.1.0" },
     error: null
   });
   assert.deepEqual(common.normalizeBridgeResponse({ id: "b", ok: false, error: "app_unavailable" }, "fallback"), {
@@ -794,7 +794,7 @@ test("callBrowserApi / storage wrappers work with Chrome callbacks and Firefox p
 
 test("callHost speaks the native protocol over Chrome-style callbacks", async () => {
   const calls = [];
-  let reply = { ok: true, data: { app: "goliath", version: "1.0.0", captureEnabled: true } };
+  let reply = { ok: true, data: { app: "goliath", version: "1.1.0", captureEnabled: true } };
   const chromeApi = {
     runtime: {
       lastError: null,
@@ -807,7 +807,7 @@ test("callHost speaks the native protocol over Chrome-style callbacks", async ()
   };
 
   const data = await common.callHost(chromeApi, false, "ping", {}, 1000);
-  assert.deepEqual(data, { app: "goliath", version: "1.0.0", captureEnabled: true });
+  assert.deepEqual(data, { app: "goliath", version: "1.1.0", captureEnabled: true });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].host, "com.goliath.download_manager");
   assert.equal(calls[0].message.type, "ping");
@@ -980,7 +980,7 @@ test("Chrome manifest is MV3, pins the spec key, and derives the pinned ID", () 
 
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "Goliath Download Manager");
-  assert.equal(manifest.version, "1.0.0");
+  assert.equal(manifest.version, "1.1.0");
   assert.equal(manifest.key, CHROME_MANIFEST_KEY);
   assert.equal(computeChromeExtensionId(manifest.key), SPEC_CHROME_ID);
 
@@ -1007,7 +1007,7 @@ test("Firefox manifest is MV3 with gecko ID, strict_min_version 115.0, backgroun
 
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "Goliath Download Manager");
-  assert.equal(manifest.version, "1.0.0");
+  assert.equal(manifest.version, "1.1.0");
   assert.equal(manifest.key, undefined, "Firefox manifest must not carry the Chrome key");
   assert.equal(manifest.browser_specific_settings.gecko.id, SPEC_FIREFOX_ID);
   assert.equal(manifest.browser_specific_settings.gecko.id, "goliath@goliath-download-manager.app");
@@ -1202,9 +1202,9 @@ test("ZIP writer rejects unsafe names and duplicate entries; reader detects corr
 /* ====================================================================== */
 
 test("packaged artifacts in extensions/dist are complete and valid", { skip: existsSync(DIST_DIR) ? false : "extensions/dist not built yet (run node scripts/build-extensions.mjs)" }, () => {
-  const chromeZipPath = path.join(DIST_DIR, "goliath-chrome-1.0.0.zip");
-  const firefoxZipPath = path.join(DIST_DIR, "goliath-firefox-1.0.0.zip");
-  const firefoxXpiPath = path.join(DIST_DIR, "goliath-firefox-1.0.0.xpi");
+  const chromeZipPath = path.join(DIST_DIR, "goliath-chrome-1.1.0.zip");
+  const firefoxZipPath = path.join(DIST_DIR, "goliath-firefox-1.1.0.zip");
+  const firefoxXpiPath = path.join(DIST_DIR, "goliath-firefox-1.1.0.xpi");
   for (const file of [chromeZipPath, firefoxZipPath, firefoxXpiPath]) {
     assert.ok(existsSync(file), `${path.basename(file)} must exist`);
   }
@@ -1260,7 +1260,7 @@ test("build helper file lists match the shared sources", () => {
   }
   assert.ok(!list.includes("detection.js/"), "sanity");
   assert.equal(EXTENSION_NAME, "Goliath Download Manager");
-  assert.equal(EXTENSION_VERSION, "1.0.0");
+  assert.equal(EXTENSION_VERSION, "1.1.0");
   assert.equal(FIREFOX_ADDON_ID, SPEC_FIREFOX_ID);
   assert.equal(NATIVE_HOST_NAME, SPEC_HOST);
   assert.deepEqual(ICON_SIZES, [16, 32, 48, 128]);
@@ -1357,7 +1357,7 @@ function createMockBrowser(engine, options = {}) {
   };
   state.nativeHandler = options.nativeHandler || ((message) => {
     if (message.type === "ping") {
-      return { ok: true, data: { app: "goliath", version: "1.0.0", captureEnabled: true, autoStart: true } };
+      return { ok: true, data: { app: "goliath", version: "1.1.0", captureEnabled: true, autoStart: true } };
     }
     if (message.type === "download") {
       return { ok: true, data: { duplicate: false, download: { status: "queued", filename: message.payload.filename, url: message.payload.url } } };
@@ -2086,7 +2086,7 @@ test("background (Chrome): context menus and popup messages send downloads and m
   assert.deepEqual(plain(snapshot.data.settings), { autoCapture: true, captureLinks: true });
   assert.equal(snapshot.data.recent.length, 3);
   assert.equal(snapshot.data.recent[0].kind, "page");
-  assert.equal(snapshot.data.version, "1.0.0");
+  assert.equal(snapshot.data.version, "1.1.0");
   const cleared = await env.state.sendMessage({ type: "goliath:clear-recent" });
   assert.deepEqual(plain(cleared), { ok: true, data: null });
   await waitFor(() => Array.isArray(env.state.storage["goliath.recent"]) && env.state.storage["goliath.recent"].length === 0, 1000, "recent cleared");

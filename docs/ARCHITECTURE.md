@@ -1,6 +1,6 @@
 # Architecture
 
-> Goliath Download Manager 1.0.0 — how the pieces fit together.
+> Goliath Download Manager 1.1.0 — how the pieces fit together.
 > The contracts in [`docs/SPEC.md`](SPEC.md) remain the source of truth; this document explains how they are implemented and why.
 
 ## 1. Overview
@@ -90,7 +90,7 @@ The backend is split into focused modules under `src-tauri/src/`. Public types m
 
 **Concurrency model.** Tokio drives everything asynchronous. Each active download owns a runner task with a cancellation token (`tokio-util`). Spawning a runner does not block the scheduler: the manager marks a slot active, emits state, and returns; completion/error watchers release the slot and call `schedule()` again. A single 350 ms ticker snapshots live segment state into the database and emits `downloads://updated` while any download is active. Blocking work — positioned file writes, SQLite calls when needed, clipboard polling — runs on dedicated threads or `spawn_blocking` so the runtime stays responsive.
 
-**Error model.** Commands return human-readable English messages; machine-readable `errorCode` values (`network`, `timeout`, `http_403`, `http_404`, `http_5xx`, `disk`, `server_changed`, `interrupted`, `capture_disabled`, `checksum_mismatch`, …) travel on downloads and bridge responses. The frontend maps known codes to localized messages and falls back to the raw detail.
+**Error model.** Commands return human-readable English messages; machine-readable `errorCode` values (`network`, `timeout`, `http_403`, `http_404`, `http_5xx`, `insufficient_space`, `disk`, `server_changed`, `interrupted`, `capture_disabled`, `checksum_mismatch`, …) travel on downloads and bridge responses. The frontend maps known codes to localized messages and falls back to the raw detail.
 
 ## 5. Download engine
 
@@ -127,6 +127,8 @@ Range mode is used when `supportsRanges && totalSize > 0`.
    Both apply, so effective throughput is bounded by whichever limit is tighter. Limits are expressed in kbps (kilobits per second: `kbps × 1024 / 8` bytes/sec); `0` means unlimited. Both buckets are live-updatable: global changes from Settings and per-download changes from `set_download_speed_limit` take effect on active workers immediately.
 8. **Finalize.** The `.goliath.part` file is preallocated to `totalSize` with `set_len`, written via positioned writes, and flushed with `sync_all()`. On completion all segments are marked done, `downloaded = totalSize`, the partial is atomically renamed to `savePath` (resolving a fresh unique name if a collision appeared), and the row becomes `completed`.
 
+**Disk-space preflight and disk errors.** Before preallocating the `.goliath.part` file (range and single-stream modes alike), the engine checks the free space on the destination drive against the space the download needs to reserve. If there is not enough room, the download fails immediately with `errorCode = "insufficient_space"` instead of a misleading generic disk error; the error detail reports the required vs available space and the destination drive/folder, and points the user to choose a different download folder in Settings. Other disk failures (for example write or permission errors) carry clearer, more specific details, while the localized summary stays in the UI.
+
 **Single-stream mode.** When the server lacks range support or the total size is unknown, one `GET` without `Range` writes sequentially through positioned writes, updates `totalSize` from `Content-Length` when available, respects the rate limiter and cancellation, and cannot resume (resuming truncates and restarts). It is represented as a single segment.
 
 ### 5.3 Lifecycle, queue and scheduling
@@ -143,7 +145,7 @@ add ─▶ queued ─▶ downloading ─▶ completed
 - **Scheduler:** starts queued downloads in `createdAt` order while fewer than `maxConcurrentDownloads` (1–8) are active; any state change re-runs `schedule()`.
 - **Pause:** snapshots segments and downloaded bytes to the database, sets `paused`, cancels the token; workers exit without overwriting the status.
 - **Cancel:** marks `cancelled`, cancels workers, deletes the partial file, clears segments and progress once workers have exited.
-- **Retry:** `failed` keeps partial data and segments and resumes; `cancelled` resets partial data and timing and restarts fresh.
+- **Retry:** `failed` keeps partial data and segments and resumes; if the download folder was changed in Settings after the failure (for example following an `insufficient_space` error), the retry uses the new folder rather than the old destination. `cancelled` resets partial data and timing and restarts fresh.
 - **Remove:** aborts active workers, deletes the row and the partial file; deletes the final completed file only when `deleteFile` is true. `clear_completed` removes history rows and leaves files in place.
 - **Per-download speed limit:** every download carries `speedLimitKbps` (stored in the `speed_limit_kbps` column, `0` = unlimited, kbps). `set_download_speed_limit({ id, speedLimitKbps })` clamps the value to `0..=10,000,000` kbps, persists it, updates that download's live token bucket so active workers slow down or speed up immediately, and returns the updated download. It is independent of the global limiter in Settings — both apply together.
 - **Live stats:** speed is computed from byte deltas between ticks, ETA = remaining / speed (null when not downloading or size unknown), and average speed uses accumulated active time (`total_time_ms`, excluding pauses).
@@ -218,9 +220,9 @@ Events are backend-initiated pushes: `downloads://updated` (full list, immediate
 ### Bridge server (inside the app)
 
 1. On startup the backend binds axum to `127.0.0.1:0` (ephemeral port, loopback only) and generates a random bearer token (two concatenated UUIDv4s, hex). Port binding failures are logged and non-fatal.
-2. It atomically writes `bridge.json` to the data directory: `{ "port": 47123, "token": "<hex>", "pid": 1234, "version": "1.0.0", "app": "goliath" }`. Stale files from earlier runs are overwritten; the file is removed on clean exit.
+2. It atomically writes `bridge.json` to the data directory: `{ "port": 47123, "token": "<hex>", "pid": 1234, "version": "1.1.0", "app": "goliath" }`. Stale files from earlier runs are overwritten; the file is removed on clean exit.
 3. Routes:
-   - `GET /v1/health` → `{ "ok": true, "app": "goliath", "version": "1.0.0" }` (no auth; harmless liveness check).
+   - `GET /v1/health` → `{ "ok": true, "app": "goliath", "version": "1.1.0" }` (no auth; harmless liveness check).
    - `POST /v1/bridge` (requires `Authorization: Bearer <token>`) with body `{ "id": "optional", "type": "ping" | "download" | "suggest", "payload": { ... } }`.
      - `ping` → capabilities: app, version, `captureEnabled`, `autoStart`.
      - `download` → respects `browserCaptureEnabled`, deduplicates URLs already queued/downloading/paused, creates a `source = "browser"` download (auto category, sanitized payload filename, stored cookies/referrer/UA) starting immediately or paused according to `browserCaptureAutoStart`.

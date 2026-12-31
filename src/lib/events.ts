@@ -6,6 +6,8 @@ export const EVENTS = {
   updateProgress: "update://progress",
   updateAvailable: "update://available",
   newDownload: "ui://new-download",
+  confirmRequested: "confirm://requested",
+  settingsUpdated: "settings://updated",
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
@@ -18,6 +20,8 @@ export const EVENT_LABELS: Record<EventName, string> = {
   [EVENTS.updateProgress]: "update progress",
   [EVENTS.updateAvailable]: "update available",
   [EVENTS.newDownload]: "new download requested",
+  [EVENTS.confirmRequested]: "download confirmation requested",
+  [EVENTS.settingsUpdated]: "settings updated",
 };
 
 /** Small typed emitter used by the browser mock backend (and useful in tests). */

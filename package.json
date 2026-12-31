@@ -1,10 +1,10 @@
 {
   "name": "goliath-download-manager",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Goliath Download Manager — a fast, modern multi-threaded download manager with browser integration, built with Rust and Tauri.",
   "license": "MIT",
-  "author": "Harry Karipidis",
+  "author": "Harris Karipidis",
   "type": "module",
   "scripts": {
     "dev": "vite",

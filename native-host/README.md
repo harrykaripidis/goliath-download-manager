@@ -4,7 +4,7 @@ Small, dependency-light Rust binary that bridges the Goliath browser extensions
 (Chrome / Firefox native messaging) to the Goliath Download Manager desktop app
 over its loopback HTTP bridge.
 
-- **Crate / binary:** `goliath-native-host` → `goliath-native-host.exe` (version `1.0.0`)
+- **Crate / binary:** `goliath-native-host` → `goliath-native-host.exe` (version `1.1.0`)
 - **Dependencies:** `serde` + `serde_json` only (HTTP is hand-rolled over `std::net::TcpStream`)
 - **Console subsystem:** default (deliberately **no** `#![windows_subsystem = "windows"]`; Chrome hides it when launched by the browser)
 - **Platforms:** Windows first; compiles for macOS and Linux

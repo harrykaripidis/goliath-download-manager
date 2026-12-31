@@ -427,7 +427,7 @@ function portableReadme(version) {
     '',
     'License',
     '-------',
-    'MIT License - Copyright (c) 2026 Harry Karipidis. See LICENSE.',
+    'MIT License - Copyright (c) 2026 Harris Karipidis. See LICENSE.',
     'Project: https://github.com/harrykaripidis/goliath-download-manager',
     '',
   ];

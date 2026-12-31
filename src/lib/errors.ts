@@ -8,6 +8,7 @@ type ErrorKey =
   | "errors.http_5xx"
   | "errors.timeout"
   | "errors.disk"
+  | "errors.insufficient_space"
   | "errors.server_changed"
   | "errors.interrupted"
   | "errors.invalid_url"
@@ -32,6 +33,7 @@ export const ERROR_CODE_KEYS: Record<string, ErrorKey> = {
   http_5xx: "errors.http_5xx",
   timeout: "errors.timeout",
   disk: "errors.disk",
+  insufficient_space: "errors.insufficient_space",
   server_changed: "errors.server_changed",
   interrupted: "errors.interrupted",
   invalid_url: "errors.invalid_url",
@@ -67,6 +69,7 @@ export function errorKeyFor(raw: unknown): ErrorKey | null {
   if (lower.includes("pause the download before changing its category") || lower.includes("pause_before_category")) {
     return "errors.pauseForCategory";
   }
+  if (lower.includes("insufficient_space")) return "errors.insufficient_space";
   if (lower.includes("checksum_mismatch") || lower.includes("checksum")) return "errors.checksum_mismatch";
   if (lower.includes("capture_disabled")) return "errors.capture_disabled";
   if (lower.includes("browser_not_found")) return "errors.browser_not_found";

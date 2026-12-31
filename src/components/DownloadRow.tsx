@@ -8,6 +8,7 @@ import {
   Play,
   RotateCcw,
   SquareArrowOutUpRight,
+  StickyNote,
   TriangleAlert,
   X,
   Zap,
@@ -76,6 +77,7 @@ export function DownloadRow({ item, selected, onSelect, onCommand }: DownloadRow
   const completedLabel = item.completedAt
     ? formatDateTime(item.completedAt, locale, { today: t("time.today"), yesterday: t("time.yesterday") })
     : null;
+  const note = item.note?.trim() ?? "";
 
   return (
     <motion.li
@@ -109,13 +111,22 @@ export function DownloadRow({ item, selected, onSelect, onCommand }: DownloadRow
               <span>{addedLabel}</span>
             </span>
 
-            <span className="dl-bar">
-              <ProgressBar
-                item={item}
-                size="sm"
-                label={t("row.progressAria", { filename: item.filename })}
-              />
-            </span>
+            {note ? (
+              <span className="dl-note" title={note}>
+                <StickyNote size={12} aria-hidden="true" />
+                <span className="dl-note-text">{note}</span>
+              </span>
+            ) : null}
+
+            {status !== "completed" ? (
+              <span className="dl-bar">
+                <ProgressBar
+                  item={item}
+                  size="sm"
+                  label={t("row.progressAria", { filename: item.filename })}
+                />
+              </span>
+            ) : null}
 
             <span className="dl-stats">
               {status === "downloading" ? (
@@ -126,9 +137,9 @@ export function DownloadRow({ item, selected, onSelect, onCommand }: DownloadRow
                       <Zap size={13} aria-hidden="true" />
                       {formatSpeed(item.speedBps)}
                     </span>
-                  ) : (
+                  ) : item.downloaded === 0 ? (
                     <span className="stat stat-muted">{t("row.connecting")}</span>
-                  )}
+                  ) : null}
                   {eta ? (
                     <span className="stat">
                       <Clock size={13} aria-hidden="true" />

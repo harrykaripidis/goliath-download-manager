@@ -1761,9 +1761,12 @@
   .new-download-shine,
   .speed-pulse,
   .nav-dot-ping,
+  .dock-pulse,
   .pbar-indeterminate,
   .pbar.is-downloading .pbar-fill::after,
-  .bar.is-active .bar-fill::after {
+  .file-map-block.is-active .file-map-fill::after,
+  .bar.is-active .bar-fill::after,
+  .skel {
     animation: none !important;
   }
 

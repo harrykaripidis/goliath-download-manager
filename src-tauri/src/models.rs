@@ -314,6 +314,10 @@ pub struct Settings {
     pub download_dir: String,
     pub organize_by_category: bool,
     pub category_folders: BTreeMap<Category, String>,
+    /// Per-category folders remembered from the download confirmation dialog.
+    /// When a category has a non-empty entry it takes precedence over
+    /// `downloadDir` / `categoryFolders` (see `download_dir_for`).
+    pub remembered_folders: BTreeMap<Category, String>,
     pub max_concurrent_downloads: u32,
     pub connections_per_download: u32,
     pub min_segment_size_mb: f64,
@@ -338,6 +342,7 @@ impl Default for Settings {
             download_dir: default_download_dir(),
             organize_by_category: true,
             category_folders: default_category_folders(),
+            remembered_folders: BTreeMap::new(),
             max_concurrent_downloads: 3,
             connections_per_download: 8,
             min_segment_size_mb: 1.0,
@@ -366,6 +371,9 @@ pub struct SettingsPatch {
     pub download_dir: Option<String>,
     pub organize_by_category: Option<bool>,
     pub category_folders: Option<BTreeMap<Category, String>>,
+    /// Merged into the current map: non-empty values set/update a category's
+    /// remembered folder, blank values remove it.
+    pub remembered_folders: Option<BTreeMap<Category, String>>,
     pub max_concurrent_downloads: Option<u32>,
     pub connections_per_download: Option<u32>,
     pub min_segment_size_mb: Option<f64>,
@@ -408,6 +416,17 @@ impl Settings {
         }
         if let Some(map) = patch.category_folders {
             self.category_folders = map;
+        }
+        if let Some(map) = patch.remembered_folders {
+            for (category, dir) in map {
+                let trimmed = dir.trim();
+                if trimmed.is_empty() {
+                    self.remembered_folders.remove(&category);
+                } else {
+                    self.remembered_folders
+                        .insert(category, trimmed.to_string());
+                }
+            }
         }
         if let Some(v) = patch.max_concurrent_downloads {
             self.max_concurrent_downloads = v;
@@ -495,6 +514,20 @@ impl Settings {
             folders.insert(cat, folder);
         }
         self.category_folders = folders;
+
+        // Remembered folders: trim values and drop empty entries.
+        let remembered = std::mem::take(&mut self.remembered_folders)
+            .into_iter()
+            .filter_map(|(category, dir)| {
+                let trimmed = dir.trim();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    Some((category, trimmed.to_string()))
+                }
+            })
+            .collect();
+        self.remembered_folders = remembered;
 
         let mut seen_ids = std::collections::HashSet::new();
         let mut rules = Vec::new();
@@ -594,6 +627,8 @@ pub struct DownloadItem {
     pub avg_speed_bps: f64,
     pub eta_seconds: Option<f64>,
     pub progress: f64,
+    /// Optional user note captured in the browser-download confirmation dialog.
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -607,6 +642,82 @@ pub struct AddDownloadsRequest {
     pub start: Option<bool>,
     pub source: Option<DownloadSource>,
     pub filename: Option<String>,
+    /// Absolute folder override for this download (no category subfolder is
+    /// appended). Blank values are ignored.
+    pub save_dir: Option<String>,
+    /// Optional user note stored with the download.
+    pub note: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Download confirmation (browser-initiated downloads)
+// ---------------------------------------------------------------------------
+
+/// Lightweight pending browser download shown in the confirmation dialog.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingConfirmation {
+    pub id: String,
+    pub url: String,
+    pub filename: Option<String>,
+    pub mime_type: Option<String>,
+    pub size: Option<u64>,
+    pub host: Option<String>,
+    pub created_at: u64,
+}
+
+/// Everything the confirmation dialog needs after probing the pending URL.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadConfirmationDetails {
+    pub id: String,
+    pub url: String,
+    pub final_url: String,
+    pub filename: String,
+    pub mime_type: Option<String>,
+    pub size: u64,
+    pub host: Option<String>,
+    pub resumable: bool,
+    pub supports_ranges: bool,
+    pub category: Category,
+    pub save_dir: String,
+    pub free_space_bytes: u64,
+    pub source: String,
+}
+
+/// User's answer to the download confirmation dialog.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ConfirmDownloadRequest {
+    pub id: String,
+    pub category: Category,
+    pub save_dir: String,
+    pub own_folder: bool,
+    pub remember_folder: bool,
+    pub note: Option<String>,
+    pub start: bool,
+}
+
+impl Default for ConfirmDownloadRequest {
+    fn default() -> Self {
+        ConfirmDownloadRequest {
+            id: String::new(),
+            category: Category::Other,
+            save_dir: String::new(),
+            own_folder: false,
+            remember_folder: false,
+            note: None,
+            start: true,
+        }
+    }
+}
+
+/// Default save folder for a category plus free space on its volume.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategorySaveDir {
+    pub save_dir: String,
+    pub free_space_bytes: u64,
 }
 
 // ---------------------------------------------------------------------------
@@ -730,6 +841,7 @@ mod tests {
             "downloadDir",
             "organizeByCategory",
             "categoryFolders",
+            "rememberedFolders",
             "maxConcurrentDownloads",
             "connectionsPerDownload",
             "minSegmentSizeMb",
@@ -755,6 +867,7 @@ mod tests {
         assert_eq!(folders.len(), 7);
         assert_eq!(folders["compressed"], "Compressed");
         assert_eq!(folders["other"], "Other");
+        assert_eq!(value["rememberedFolders"], serde_json::json!({}));
         assert_eq!(value["maxConcurrentDownloads"], 3);
         assert_eq!(value["connectionsPerDownload"], 8);
         assert_eq!(value["minSegmentSizeMb"], 1.0);
@@ -879,6 +992,7 @@ mod tests {
         assert!(s.auto_check_updates);
         assert_eq!(s.update_manifest_url, DEFAULT_UPDATE_MANIFEST_URL);
         assert!(s.custom_rules.is_empty());
+        assert!(s.remembered_folders.is_empty());
         assert_eq!(s.rate_bps(), 0);
         assert!(!s.download_dir.is_empty());
     }
@@ -896,6 +1010,127 @@ mod tests {
         let mut s = Settings::default();
         s.global_speed_limit_kbps = 512;
         assert_eq!(s.rate_bps(), kbps_to_bytes_per_sec(512));
+    }
+
+    #[test]
+    fn remembered_folders_patch_merges_and_clears() {
+        let mut s = Settings::default();
+        // Patch merges: set a remembered folder for one category.
+        s.apply_patch(SettingsPatch {
+            remembered_folders: Some(BTreeMap::from([(
+                Category::Videos,
+                "  D:\\Media\\Movies  ".to_string(),
+            )])),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(
+            s.remembered_folders.get(&Category::Videos).map(String::as_str),
+            Some("D:\\Media\\Movies")
+        );
+        // Adding another category keeps the first one.
+        s.apply_patch(SettingsPatch {
+            remembered_folders: Some(BTreeMap::from([(
+                Category::Documents,
+                "E:\\Docs".to_string(),
+            )])),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(s.remembered_folders.len(), 2);
+        assert_eq!(
+            s.remembered_folders.get(&Category::Videos).map(String::as_str),
+            Some("D:\\Media\\Movies")
+        );
+        // Blank value removes the remembered folder; empty map is a no-op.
+        s.apply_patch(SettingsPatch {
+            remembered_folders: Some(BTreeMap::from([(Category::Videos, "   ".to_string())])),
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(s.remembered_folders.get(&Category::Videos).is_none());
+        assert!(s.remembered_folders.contains_key(&Category::Documents));
+        s.apply_patch(SettingsPatch {
+            remembered_folders: Some(BTreeMap::new()),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(s.remembered_folders.len(), 1);
+        // Old stored settings JSON without rememberedFolders still deserialize.
+        let legacy = serde_json::to_value(Settings::default()).unwrap();
+        let mut legacy_obj = legacy.as_object().unwrap().clone();
+        legacy_obj.remove("rememberedFolders");
+        let parsed: Settings =
+            serde_json::from_value(serde_json::Value::Object(legacy_obj)).unwrap();
+        assert!(parsed.remembered_folders.is_empty());
+    }
+
+    #[test]
+    fn confirmation_structs_deserialize_camel_case() {
+        let req: ConfirmDownloadRequest = serde_json::from_str(
+            r#"{"id":"p1","category":"videos","saveDir":"D:\\Media","ownFolder":true,"rememberFolder":true,"note":"  watch later ","start":false}"#,
+        )
+        .unwrap();
+        assert_eq!(req.id, "p1");
+        assert_eq!(req.category, Category::Videos);
+        assert_eq!(req.save_dir, "D:\\Media");
+        assert!(req.own_folder && req.remember_folder && !req.start);
+        assert_eq!(req.note.as_deref(), Some("  watch later "));
+        // Missing optional fields use safe defaults (start = true).
+        let minimal: ConfirmDownloadRequest =
+            serde_json::from_str(r#"{"id":"p2","category":"other","saveDir":""}"#).unwrap();
+        assert!(minimal.start);
+        assert!(!minimal.own_folder && !minimal.remember_folder);
+        assert!(minimal.note.is_none());
+
+        let pending = PendingConfirmation {
+            id: "p1".into(),
+            url: "https://example.com/a.zip".into(),
+            filename: Some("a.zip".into()),
+            mime_type: Some("application/zip".into()),
+            size: Some(42),
+            host: Some("example.com".into()),
+            created_at: 123,
+        };
+        let value = serde_json::to_value(&pending).unwrap();
+        assert_eq!(value["mimeType"], "application/zip");
+        assert_eq!(value["createdAt"], 123);
+        assert_eq!(value["host"], "example.com");
+
+        let dir = CategorySaveDir {
+            save_dir: "D:\\Media".into(),
+            free_space_bytes: 99,
+        };
+        let value = serde_json::to_value(&dir).unwrap();
+        assert_eq!(value["saveDir"], "D:\\Media");
+        assert_eq!(value["freeSpaceBytes"], 99);
+
+        let details = DownloadConfirmationDetails {
+            id: "p1".into(),
+            url: "https://example.com/a.zip".into(),
+            final_url: "https://cdn.example.com/a.zip".into(),
+            filename: "a.zip".into(),
+            mime_type: None,
+            size: 42,
+            host: Some("example.com".into()),
+            resumable: true,
+            supports_ranges: true,
+            category: Category::Compressed,
+            save_dir: "C:\\Users\\me\\Downloads\\Compressed".into(),
+            free_space_bytes: 1000,
+            source: "browser".into(),
+        };
+        let value = serde_json::to_value(&details).unwrap();
+        for key in [
+            "finalUrl",
+            "mimeType",
+            "supportsRanges",
+            "saveDir",
+            "freeSpaceBytes",
+            "source",
+        ] {
+            assert!(value.get(key).is_some(), "missing details key {key}");
+        }
     }
 
     #[test]

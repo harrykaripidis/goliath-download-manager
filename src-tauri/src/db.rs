@@ -46,6 +46,11 @@ pub struct DownloadRecord {
     pub cookies: Option<String>,
     pub user_agent: Option<String>,
     pub custom_filename: bool,
+    /// Explicit destination folder chosen for this download (confirmation
+    /// dialog "save folder"); overrides the category download folder.
+    pub save_dir_override: Option<String>,
+    /// Optional user note shown with the download.
+    pub note: Option<String>,
 }
 
 /// A grabbed link plus hidden headers kept for the eventual download.
@@ -137,7 +142,9 @@ impl Database {
                  last_modified TEXT,
                  cookies TEXT,
                  user_agent TEXT,
-                 custom_filename INTEGER NOT NULL DEFAULT 0
+                 custom_filename INTEGER NOT NULL DEFAULT 0,
+                 save_dir_override TEXT,
+                 note TEXT
              );
              CREATE INDEX IF NOT EXISTS idx_downloads_created_at ON downloads(created_at DESC);
              CREATE INDEX IF NOT EXISTS idx_downloads_url ON downloads(url);
@@ -160,8 +167,10 @@ impl Database {
 
         // Idempotent column migrations for databases created by earlier versions.
         Self::ensure_column(&conn, "downloads", "speed_limit_kbps", "INTEGER NOT NULL DEFAULT 0")?;
+        Self::ensure_column(&conn, "downloads", "save_dir_override", "TEXT")?;
+        Self::ensure_column(&conn, "downloads", "note", "TEXT")?;
 
-        conn.execute_batch("PRAGMA user_version = 2;")
+        conn.execute_batch("PRAGMA user_version = 3;")
             .map_err(|e| db_err("migrate user_version", e))?;
         Ok(())
     }
@@ -279,6 +288,8 @@ impl Database {
             cookies: row.get("cookies")?,
             user_agent: row.get("user_agent")?,
             custom_filename: row.get::<_, i64>("custom_filename")? != 0,
+            save_dir_override: row.get("save_dir_override")?,
+            note: row.get("note")?,
         })
     }
 
@@ -307,13 +318,13 @@ impl Database {
                  status, total_size, downloaded, segments_json, connections, speed_limit_kbps,
                  supports_ranges, resumable, mime_type, error, error_code, source, referrer,
                  created_at, started_at, completed_at, peak_speed_bps, total_time_ms, etag,
-                 last_modified, cookies, user_agent, custom_filename
+                 last_modified, cookies, user_agent, custom_filename, save_dir_override, note
              ) VALUES (
                  :id, :url, :final_url, :filename, :category, :category_locked, :save_path, :temp_path,
                  :status, :total_size, :downloaded, :segments_json, :connections, :speed_limit_kbps,
                  :supports_ranges, :resumable, :mime_type, :error, :error_code, :source, :referrer,
                  :created_at, :started_at, :completed_at, :peak_speed_bps, :total_time_ms, :etag,
-                 :last_modified, :cookies, :user_agent, :custom_filename
+                 :last_modified, :cookies, :user_agent, :custom_filename, :save_dir_override, :note
              )
              ON CONFLICT(id) DO UPDATE SET
                  url = excluded.url, final_url = excluded.final_url, filename = excluded.filename,
@@ -330,7 +341,8 @@ impl Database {
                  peak_speed_bps = excluded.peak_speed_bps, total_time_ms = excluded.total_time_ms,
                  etag = excluded.etag, last_modified = excluded.last_modified,
                  cookies = excluded.cookies, user_agent = excluded.user_agent,
-                 custom_filename = excluded.custom_filename",
+                 custom_filename = excluded.custom_filename,
+                 save_dir_override = excluded.save_dir_override, note = excluded.note",
             named_params! {
                 ":id": r.id,
                 ":url": r.url,
@@ -363,6 +375,8 @@ impl Database {
                 ":cookies": r.cookies,
                 ":user_agent": r.user_agent,
                 ":custom_filename": r.custom_filename as i64,
+                ":save_dir_override": r.save_dir_override,
+                ":note": r.note,
             },
         )
         .map_err(|e| db_err("upsert download", e))?;
@@ -506,6 +520,8 @@ mod tests {
             cookies: Some("session=secret".into()),
             user_agent: Some("TestUA/1.0".into()),
             custom_filename: false,
+            save_dir_override: Some("D:\\Media\\Downloads".into()),
+            note: Some("watch later".into()),
         }
     }
 
@@ -535,6 +551,8 @@ mod tests {
         assert_eq!(loaded.error.as_deref(), Some("boom"));
         assert_eq!(loaded.error_code.as_deref(), Some("network"));
         assert_eq!(loaded.peak_speed_bps, 123.5);
+        assert_eq!(loaded.save_dir_override.as_deref(), Some("D:\\Media\\Downloads"));
+        assert_eq!(loaded.note.as_deref(), Some("watch later"));
     }
 
     #[test]
@@ -546,12 +564,23 @@ mod tests {
         a.downloaded = 1000;
         a.speed_limit_kbps = 512;
         a.error = Some("x".into());
+        a.save_dir_override = Some("E:\\Other".into());
+        a.note = Some("updated note".into());
         db.upsert_download(&a).unwrap();
         let rows = db.load_downloads().unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].status, DownloadStatus::Completed);
         assert_eq!(rows[0].downloaded, 1000);
         assert_eq!(rows[0].speed_limit_kbps, 512);
+        assert_eq!(rows[0].save_dir_override.as_deref(), Some("E:\\Other"));
+        assert_eq!(rows[0].note.as_deref(), Some("updated note"));
+        // Clearing the optional fields persists as NULL.
+        a.save_dir_override = None;
+        a.note = None;
+        db.upsert_download(&a).unwrap();
+        let rows = db.load_downloads().unwrap();
+        assert_eq!(rows[0].save_dir_override, None);
+        assert_eq!(rows[0].note, None);
         db.delete_download("a").unwrap();
         assert!(db.load_downloads().unwrap().is_empty());
     }
@@ -610,13 +639,17 @@ mod tests {
         assert_eq!(row.total_size, 1000);
         assert_eq!(row.connections, 4);
         assert_eq!(row.speed_limit_kbps, 0, "existing rows default to unlimited");
+        assert_eq!(row.save_dir_override, None, "existing rows have no folder override");
+        assert_eq!(row.note, None, "existing rows have no note");
         drop(db);
 
-        // Reopening is idempotent, and a non-zero limit persists on the migrated row.
+        // Reopening is idempotent, and the new columns persist on the migrated row.
         let db = Database::open(&path).unwrap();
         let mut rec = db.load_downloads().unwrap().remove(0);
         assert_eq!(rec.speed_limit_kbps, 0);
         rec.speed_limit_kbps = 777;
+        rec.save_dir_override = Some("D:\\Saved\\Folder".into());
+        rec.note = Some("migrated note".into());
         db.upsert_download(&rec).unwrap();
         drop(db);
 
@@ -624,6 +657,8 @@ mod tests {
         let rows = db.load_downloads().unwrap();
         assert_eq!(rows[0].speed_limit_kbps, 777);
         assert_eq!(rows[0].downloaded, 250);
+        assert_eq!(rows[0].save_dir_override.as_deref(), Some("D:\\Saved\\Folder"));
+        assert_eq!(rows[0].note.as_deref(), Some("migrated note"));
         drop(db);
 
         let conn = Connection::open(&path).unwrap();
@@ -633,9 +668,11 @@ mod tests {
             .unwrap()
             .map(|r| r.unwrap())
             .collect();
-        assert!(cols.contains(&"speed_limit_kbps".to_string()));
+        for expected in ["speed_limit_kbps", "save_dir_override", "note"] {
+            assert!(cols.contains(&expected.to_string()), "missing column {expected}");
+        }
         let user_version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(user_version, 2);
+        assert_eq!(user_version, 3);
     }
 
     #[test]

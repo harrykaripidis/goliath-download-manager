@@ -44,7 +44,7 @@ npm run extensions:build
 npm run tauri:build
 npm run portable:make
 npm run release:prepare
-node scripts/release-manifest.mjs --check --version 1.0.0 --tag v1.0.0
+node scripts/release-manifest.mjs --check --version 1.1.0 --tag v1.1.0
 ```
 
 Or run the Rust tests in the CI order (`npm run build`, extension tests, native-host tests, `npm run sidecar:prepare`, then `cargo test --manifest-path src-tauri/Cargo.toml`).
@@ -53,19 +53,19 @@ After `npm run release:prepare`, `release/` contains:
 
 ```text
 release/
-├── GoliathDownloadManager-1.0.0-Setup-x64.exe
-├── GoliathDownloadManager-1.0.0-portable-x64.zip
-├── GoliathDownloadManager-1.0.0-portable-x64/        (staging folder, not uploaded)
-├── goliath-chrome-1.0.0.zip
-├── goliath-firefox-1.0.0.zip
-├── goliath-firefox-1.0.0.xpi
+├── GoliathDownloadManager-1.1.0-Setup-x64.exe
+├── GoliathDownloadManager-1.1.0-portable-x64.zip
+├── GoliathDownloadManager-1.1.0-portable-x64/        (staging folder, not uploaded)
+├── goliath-chrome-1.1.0.zip
+├── goliath-firefox-1.1.0.zip
+├── goliath-firefox-1.1.0.xpi
 ├── latest.json
 └── SHA256SUMS.txt
 ```
 
 Quick smoke test before tagging:
 
-1. Run `release/GoliathDownloadManager-1.0.0-Setup-x64.exe`, confirm installation into `C:\Program Files\Goliath Download Manager`, launch the app, check the version in **About & Updates**.
+1. Run `release/GoliathDownloadManager-1.1.0-Setup-x64.exe`, confirm installation into `C:\Program Files\Goliath Download Manager`, launch the app, check the version in **About & Updates**.
 2. Extract the portable ZIP, run it, confirm **Extensions** reports portable/installed assets correctly.
 3. Optional: test the in-app update against a previous release or a locally hosted manifest.
 
@@ -83,8 +83,8 @@ Quick smoke test before tagging:
 `release:prepare` options: `--version`, `--tag`, `--notes-file`, `--pub-date`, `--installer`, `--release-dir`, `--no-extensions-build`, `--check`. Full descriptions are in [BUILD_AND_TEST.md](BUILD_AND_TEST.md#release-script-options). Examples:
 
 ```powershell
-npm run release:prepare -- --notes-file docs/release-notes/v1.0.0.md
-npm run release:prepare -- --tag v1.0.0 --pub-date 2026-12-31T12:00:00Z
+npm run release:prepare -- --notes-file docs/release-notes/v1.1.0.md
+npm run release:prepare -- --tag v1.1.0 --pub-date 2026-12-31T12:00:00Z
 $env:SOURCE_DATE_EPOCH = "1798718400"; npm run release:prepare
 ```
 
@@ -92,11 +92,11 @@ $env:SOURCE_DATE_EPOCH = "1798718400"; npm run release:prepare
 
 ```powershell
 git add -A
-git commit -m "Release v1.0.0"
+git commit -m "Release v1.1.0"
 git push origin main
 
-git tag -a v1.0.0 -m "Goliath Download Manager 1.0.0"
-git push origin v1.0.0
+git tag -a v1.1.0 -m "Goliath Download Manager 1.1.0"
+git push origin v1.1.0
 ```
 
 Pushing a tag matching `v*` triggers `.github/workflows/release.yml`. You can also start it manually from **Actions → Release → Run workflow** with an optional `tag` input (defaults to `v<package.json version>`; run it from `main`). The tag must equal `v<package.json version>` — the workflow fails fast otherwise.
@@ -152,9 +152,9 @@ Run these checks after the workflow finishes:
 - **Failed job after partial upload:** re-run the failed jobs in GitHub Actions, or re-run the workflow via `workflow_dispatch` with the same tag. Existing releases are updated in place (`gh release upload --clobber`) and the manifest/checksums are regenerated deterministically from the rebuilt artifacts.
 - **Bad release already published:** if clients may have seen it, prefer shipping a fixed patch version rather than silently replacing binaries under the same tag. To withdraw a release entirely:
   ```powershell
-  gh release delete v1.0.0 --yes        # remove the GitHub Release (and its assets)
-  git push origin :refs/tags/v1.0.0     # delete the remote tag if it was wrong
-  git tag -d v1.0.0                     # delete the local tag
+  gh release delete v1.1.0 --yes        # remove the GitHub Release (and its assets)
+  git push origin :refs/tags/v1.1.0     # delete the remote tag if it was wrong
+  git tag -d v1.1.0                     # delete the local tag
   ```
   After deletion, `releases/latest` and the updater manifest fall back to the previous release. Fix the issue, bump the patch version, and tag again.
 - **Prerelease mistakes:** delete or edit the prerelease; stable `latest` is unaffected.

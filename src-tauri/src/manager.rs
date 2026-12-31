@@ -21,14 +21,21 @@ use crate::engine::{
 };
 use crate::filename::{filename_from_url, sanitize_filename, unique_filename, url_basename};
 use crate::models::{
-    kbps_to_bytes_per_sec, now_ms, AddDownloadsRequest, Category, DownloadItem, DownloadSource,
-    DownloadStatus, GrabbedLink, GrabbedSource, Settings, SettingsPatch, MAX_SPEED_LIMIT_KBPS,
+    kbps_to_bytes_per_sec, now_ms, AddDownloadsRequest, Category, CategorySaveDir,
+    ConfirmDownloadRequest, DownloadConfirmationDetails, DownloadItem, DownloadSource,
+    DownloadStatus, GrabbedLink, GrabbedSource, PendingConfirmation, Settings, SettingsPatch,
+    MAX_SPEED_LIMIT_KBPS,
 };
 use crate::probe::{choose_filename, probe, RequestHeaders};
 use crate::ratelimit::RateLimiter;
 
 pub const EVENT_DOWNLOADS: &str = "downloads://updated";
 pub const EVENT_GRABBER: &str = "grabber://updated";
+pub const EVENT_CONFIRM_REQUESTED: &str = "confirm://requested";
+pub const EVENT_SETTINGS_UPDATED: &str = "settings://updated";
+/// Upper bound for probing a pending browser download in the confirmation
+/// dialog so the dialog can never hang on a slow server.
+pub const CONFIRM_PROBE_TIMEOUT: Duration = Duration::from_millis(12_000);
 pub const TICK_MS: u64 = 350;
 /// Smoothing time constant for displayed/peak speed. This turns the bursty
 /// arrival pattern of throttled transfers into a steady, readable speed while
@@ -70,6 +77,21 @@ impl EventBus {
         }
     }
 
+    /// Bring the main window to the front (used when a browser-initiated
+    /// download needs confirmation). No-op for test/no-op buses.
+    pub fn show_main_window(&self) {
+        match self {
+            EventBus::Tauri(app) => {
+                use tauri::Manager;
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+            EventBus::Test(_) | EventBus::Noop => {}
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -90,12 +112,63 @@ fn path_key(path: &str) -> String {
     }
 }
 
+/// Default download folder for a category. A remembered folder for the
+/// category (chosen in the browser-download confirmation dialog) takes
+/// precedence over `downloadDir` / `categoryFolders`.
 pub fn download_dir_for(settings: &Settings, category: Category) -> PathBuf {
+    if let Some(remembered) = settings.remembered_folders.get(&category) {
+        let trimmed = remembered.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
     let base = PathBuf::from(&settings.download_dir);
     match crate::categories::category_folder(settings, category) {
         Some(folder) => base.join(folder),
         None => base,
     }
+}
+
+/// Folder for a download: an explicit per-download `save_dir_override` wins
+/// and is used verbatim (no category subfolder appended); otherwise the
+/// category folder from settings is used.
+pub fn save_dir_for(
+    settings: &Settings,
+    category: Category,
+    save_dir_override: Option<&str>,
+) -> PathBuf {
+    match save_dir_override.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => download_dir_for(settings, category),
+    }
+}
+
+/// Host component of a URL, if valid.
+pub fn host_from_url(raw: &str) -> Option<String> {
+    url::Url::parse(raw.trim())
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.to_string()))
+}
+
+/// Free bytes on the volume holding `path`, walking up to the nearest existing
+/// ancestor so folders that do not exist yet still resolve.
+pub fn available_space_for_path(path: &Path) -> Option<u64> {
+    let mut current = Some(path);
+    while let Some(candidate) = current {
+        if !candidate.as_os_str().is_empty() && candidate.exists() {
+            return fs2::available_space(candidate).ok();
+        }
+        current = candidate.parent();
+    }
+    // Relative paths with no existing ancestor resolve against the cwd.
+    std::env::current_dir()
+        .ok()
+        .and_then(|cwd| fs2::available_space(cwd).ok())
+}
+
+/// Free bytes for `path` (0 when unknown).
+pub fn free_space_for_path(path: &Path) -> u64 {
+    available_space_for_path(path).unwrap_or(0)
 }
 
 fn is_valid_http_url(raw: &str) -> bool {
@@ -145,8 +218,15 @@ fn reserved_paths_from(inner: &Inner, exclude_id: Option<&str>) -> HashSet<Strin
     set
 }
 
-fn compute_save_path(settings: &Settings, category: Category, filename: &str, inner: &Inner, exclude_id: &str) -> PathBuf {
-    let dir = download_dir_for(settings, category);
+fn compute_save_path(
+    settings: &Settings,
+    category: Category,
+    filename: &str,
+    save_dir_override: Option<&str>,
+    inner: &Inner,
+    exclude_id: &str,
+) -> PathBuf {
+    let dir = save_dir_for(settings, category, save_dir_override);
     let reserved = reserved_paths_from(inner, Some(exclude_id));
     unique_dest_in_dir(&dir, filename, &reserved)
 }
@@ -169,10 +249,66 @@ struct DownloadEntry {
     removing: bool,
 }
 
+/// A browser-initiated download awaiting user confirmation. Kept in memory
+/// only; hidden headers are used for the confirmation probe and the eventual
+/// download.
+#[derive(Debug, Clone)]
+pub struct PendingDownload {
+    pub id: String,
+    pub url: String,
+    pub filename: Option<String>,
+    pub mime_type: Option<String>,
+    pub size: Option<u64>,
+    pub page_url: Option<String>,
+    pub referrer: Option<String>,
+    pub cookies: Option<String>,
+    pub user_agent: Option<String>,
+    pub created_at: u64,
+}
+
+impl PendingDownload {
+    pub fn confirmation(&self) -> PendingConfirmation {
+        PendingConfirmation {
+            id: self.id.clone(),
+            url: self.url.clone(),
+            filename: self.filename.clone(),
+            mime_type: self.mime_type.clone(),
+            size: self.size,
+            host: host_from_url(&self.url),
+            created_at: self.created_at,
+        }
+    }
+}
+
+/// Input for queueing a browser-initiated download for confirmation.
+#[derive(Debug, Clone, Default)]
+pub struct PendingDownloadInput {
+    pub url: String,
+    pub filename: Option<String>,
+    pub mime_type: Option<String>,
+    pub size: Option<u64>,
+    pub page_url: Option<String>,
+    pub referrer: Option<String>,
+    pub cookies: Option<String>,
+    pub user_agent: Option<String>,
+}
+
+/// Result of queueing a browser download for confirmation.
+#[derive(Debug, Clone)]
+pub enum PendingAddOutcome {
+    /// A queued/downloading/paused download with the same URL already exists.
+    ActiveDuplicate(DownloadItem),
+    /// The same URL is already waiting for confirmation.
+    PendingDuplicate(PendingConfirmation),
+    /// A new pending confirmation was created.
+    Created(PendingConfirmation),
+}
+
 struct Inner {
     settings: Settings,
     downloads: HashMap<String, DownloadEntry>,
     grabbed: Vec<GrabbedRecord>,
+    pending: Vec<PendingDownload>,
     global_limiter: Arc<RateLimiter>,
     last_created_at: u64,
 }
@@ -290,6 +426,7 @@ fn item_from_entry(entry: &DownloadEntry) -> DownloadItem {
         avg_speed_bps: avg,
         eta_seconds: eta,
         progress,
+        note: entry.rec.note.clone(),
     }
 }
 
@@ -370,6 +507,15 @@ impl DownloadManager {
                 },
             );
         }
+        // Startup cleanup: cancelled rows and orphaned `.goliath.part` files
+        // (e.g. left behind by 1.0.0 after removing an active download) must not
+        // keep occupying disk space. Rows that can still resume keep their partials.
+        for entry in downloads.values() {
+            if entry.rec.status == DownloadStatus::Cancelled && !entry.rec.temp_path.is_empty() {
+                remove_file_with_retry(Path::new(&entry.rec.temp_path));
+            }
+        }
+        cleanup_orphan_partials(&downloads, &settings);
         let grabbed = db.load_grabbed()?;
         let http = crate::probe::build_http_client()?;
         let global_limiter = Arc::new(RateLimiter::new(settings.rate_bps()));
@@ -382,6 +528,7 @@ impl DownloadManager {
                 settings,
                 downloads,
                 grabbed,
+                pending: Vec::new(),
                 global_limiter,
                 last_created_at,
             }),
@@ -544,6 +691,282 @@ impl DownloadManager {
         Ok(item)
     }
 
+    // -- download confirmations -------------------------------------------
+
+    /// Queue a browser-initiated download for user confirmation instead of
+    /// starting it immediately. Deduplicates against active (queued /
+    /// downloading / paused) downloads and already-pending URLs. A new pending
+    /// entry emits `confirm://requested` and brings the main window forward.
+    pub fn add_pending_browser_download(&self, input: PendingDownloadInput) -> PendingAddOutcome {
+        let url = input.url.trim().to_string();
+        let outcome = {
+            let mut inner = lock_inner(&self.inner);
+            if let Some(existing) = inner
+                .downloads
+                .values()
+                .filter(|e| !e.removing && e.rec.status.is_active() && e.rec.url == url)
+                .max_by_key(|e| e.rec.created_at)
+                .map(item_from_entry)
+            {
+                PendingAddOutcome::ActiveDuplicate(existing)
+            } else if let Some(pending) = inner.pending.iter().find(|p| p.url == url) {
+                PendingAddOutcome::PendingDuplicate(pending.confirmation())
+            } else {
+                let pending = PendingDownload {
+                    id: Uuid::new_v4().to_string(),
+                    url,
+                    filename: non_empty(input.filename.as_deref()),
+                    mime_type: non_empty(input.mime_type.as_deref()),
+                    size: input.size,
+                    page_url: non_empty(input.page_url.as_deref()),
+                    referrer: non_empty(input.referrer.as_deref()),
+                    cookies: non_empty(input.cookies.as_deref()),
+                    user_agent: non_empty(input.user_agent.as_deref()),
+                    created_at: now_ms(),
+                };
+                let confirmation = pending.confirmation();
+                inner.pending.insert(0, pending);
+                PendingAddOutcome::Created(confirmation)
+            }
+        };
+        match &outcome {
+            PendingAddOutcome::Created(confirmation) => {
+                self.bus.emit(EVENT_CONFIRM_REQUESTED, confirmation.clone());
+                self.bus.show_main_window();
+            }
+            PendingAddOutcome::PendingDuplicate(_) => {
+                // Bring the app forward again so the still-pending download can be confirmed.
+                self.bus.show_main_window();
+            }
+            PendingAddOutcome::ActiveDuplicate(_) => {}
+        }
+        outcome
+    }
+
+    /// Pending browser downloads awaiting confirmation, newest first.
+    pub fn list_pending_confirmations(&self) -> Vec<PendingConfirmation> {
+        let inner = lock_inner(&self.inner);
+        inner
+            .pending
+            .iter()
+            .map(PendingDownload::confirmation)
+            .collect()
+    }
+
+    /// Internal lookup (includes hidden headers).
+    pub fn get_pending(&self, id: &str) -> Option<PendingDownload> {
+        let inner = lock_inner(&self.inner);
+        inner.pending.iter().find(|p| p.id == id).cloned()
+    }
+
+    /// Remove and return a pending download by id.
+    pub fn remove_pending(&self, id: &str) -> Option<PendingDownload> {
+        let mut inner = lock_inner(&self.inner);
+        let index = inner.pending.iter().position(|p| p.id == id)?;
+        Some(inner.pending.remove(index))
+    }
+
+    /// Dismiss a pending browser download (user cancelled the dialog).
+    pub fn cancel_pending_download(&self, id: &str) -> Result<(), String> {
+        match self.remove_pending(id) {
+            Some(_) => Ok(()),
+            None => Err("Pending download not found".to_string()),
+        }
+    }
+
+    /// Probe a pending download (bounded by `CONFIRM_PROBE_TIMEOUT`) and build
+    /// the details shown in the confirmation dialog. Probe failures fall back
+    /// to the metadata supplied by the browser extension.
+    pub async fn prepare_download_confirmation(
+        &self,
+        id: &str,
+    ) -> Result<DownloadConfirmationDetails, String> {
+        let pending = self
+            .get_pending(id)
+            .ok_or_else(|| "Pending download not found".to_string())?;
+        let settings = self.settings_snapshot();
+        let headers = RequestHeaders {
+            user_agent: pending.user_agent.clone(),
+            referer: pending
+                .referrer
+                .clone()
+                .or_else(|| pending.page_url.clone()),
+            cookie: pending.cookies.clone(),
+        };
+        // Probe is bounded so a slow/unreachable server cannot hang the dialog.
+        let probe_result = tokio::time::timeout(
+            CONFIRM_PROBE_TIMEOUT,
+            probe(&self.http, &pending.url, &headers),
+        )
+        .await
+        .ok()
+        .and_then(|result| result.ok());
+
+        // Sanitized suggested filename from the extension, when present.
+        let suggested = pending
+            .filename
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(sanitize_filename)
+            .filter(|s| !s.trim().is_empty());
+
+        let (filename, final_url, mime_type, size, supports_ranges) = match probe_result {
+            Some(probe) => {
+                let filename = suggested.clone().unwrap_or_else(|| {
+                    choose_filename(
+                        None,
+                        probe.content_disposition.as_deref(),
+                        &pending.url,
+                        probe.mime_type.as_deref(),
+                    )
+                });
+                let mime = probe.mime_type.clone().or_else(|| pending.mime_type.clone());
+                let size = if probe.total_size > 0 {
+                    probe.total_size
+                } else {
+                    pending.size.unwrap_or(0)
+                };
+                (
+                    filename,
+                    probe.final_url.clone(),
+                    mime,
+                    size,
+                    probe.supports_ranges && size > 0,
+                )
+            }
+            None => {
+                let filename = suggested.clone().unwrap_or_else(|| {
+                    choose_filename(None, None, &pending.url, pending.mime_type.as_deref())
+                });
+                let size = pending.size.unwrap_or(0);
+                (
+                    filename,
+                    pending.url.clone(),
+                    pending.mime_type.clone(),
+                    size,
+                    false,
+                )
+            }
+        };
+        let category = classify(
+            &filename,
+            &final_url,
+            mime_type.as_deref(),
+            &settings.custom_rules,
+        );
+        let save_dir = download_dir_for(&settings, category);
+        let free_space_bytes = free_space_for_path(&save_dir);
+        Ok(DownloadConfirmationDetails {
+            id: pending.id.clone(),
+            url: pending.url.clone(),
+            final_url,
+            filename,
+            mime_type,
+            size,
+            host: host_from_url(&pending.url),
+            resumable: supports_ranges,
+            supports_ranges,
+            category,
+            save_dir: save_dir.to_string_lossy().into_owned(),
+            free_space_bytes,
+            source: DownloadSource::Browser.as_str().to_string(),
+        })
+    }
+
+    /// Default save folder for a category (remembered folder → downloadDir /
+    /// categoryFolder) plus free space on that volume.
+    pub fn category_save_dir(&self, category: Category) -> CategorySaveDir {
+        let settings = self.settings_snapshot();
+        let dir = download_dir_for(&settings, category);
+        let free_space_bytes = free_space_for_path(&dir);
+        CategorySaveDir {
+            save_dir: dir.to_string_lossy().into_owned(),
+            free_space_bytes,
+        }
+    }
+
+    /// Confirm a pending browser download with the user's choices: category
+    /// (locked), save folder, optional per-file subfolder, remembered folder
+    /// and note. Creates the download (paused when `start` is false).
+    pub fn confirm_pending_download(
+        self: &Arc<Self>,
+        request: ConfirmDownloadRequest,
+    ) -> Result<DownloadItem, String> {
+        let pending = self
+            .remove_pending(&request.id)
+            .ok_or_else(|| "Pending download not found".to_string())?;
+        let category = request.category;
+        let current_settings = self.settings_snapshot();
+        let requested_dir = request.save_dir.trim();
+        let base = if requested_dir.is_empty() {
+            download_dir_for(&current_settings, category)
+        } else {
+            PathBuf::from(requested_dir)
+        };
+
+        if request.remember_folder {
+            // Update atomically against the live settings so a concurrent
+            // `update_settings` call is never overwritten with a stale snapshot.
+            let updated = {
+                let mut inner = lock_inner(&self.inner);
+                inner
+                    .settings
+                    .remembered_folders
+                    .insert(category, base.to_string_lossy().into_owned());
+                inner.settings.normalize();
+                let snapshot = inner.settings.clone();
+                self.db.save_settings(&snapshot)?;
+                snapshot
+            };
+            self.bus.emit(EVENT_SETTINGS_UPDATED, updated);
+        }
+
+        let pending_name = pending
+            .filename
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(sanitize_filename)
+            .filter(|s| !s.trim().is_empty());
+        let name_for_folder = pending_name
+            .clone()
+            .unwrap_or_else(|| filename_from_url(&pending.url));
+        let effective_dir = if request.own_folder {
+            let stem = crate::filename::split_name_ext(&name_for_folder).0;
+            let folder_name = crate::filename::sanitize_folder_component(stem);
+            let folder_name = if folder_name.is_empty() {
+                "download".to_string()
+            } else {
+                folder_name
+            };
+            base.join(folder_name)
+        } else {
+            base
+        };
+
+        let add_request = AddDownloadsRequest {
+            urls: vec![pending.url.clone()],
+            category: Some(category),
+            referrer: pending
+                .referrer
+                .clone()
+                .or_else(|| pending.page_url.clone()),
+            cookies: pending.cookies.clone(),
+            user_agent: pending.user_agent.clone(),
+            start: Some(request.start),
+            source: Some(DownloadSource::Browser),
+            filename: pending_name,
+            save_dir: Some(effective_dir.to_string_lossy().into_owned()),
+            note: non_empty(request.note.as_deref()),
+        };
+        let created = self.add_downloads(add_request)?;
+        created
+            .into_iter()
+            .next()
+            .ok_or_else(|| "A download for this URL already exists".to_string())
+    }
+
     // -- scheduler ---------------------------------------------------------
 
     /// Start queued downloads in `createdAt` order while active slots are free.
@@ -636,6 +1059,9 @@ impl DownloadManager {
         let referrer = non_empty(request.referrer.as_deref());
         let cookies = non_empty(request.cookies.as_deref());
         let user_agent = non_empty(request.user_agent.as_deref());
+        // Blank saveDir / note values are ignored (treated as absent).
+        let save_dir_override = non_empty(request.save_dir.as_deref());
+        let note = non_empty(request.note.as_deref());
         let single_url = request.urls.iter().filter(|u| !u.trim().is_empty()).count() == 1;
         let custom_name = if single_url {
             request
@@ -671,7 +1097,8 @@ impl DownloadManager {
                 let category = request.category.unwrap_or_else(|| {
                     classify(&filename, &url, None, &settings.custom_rules)
                 });
-                let dir = download_dir_for(&settings, category);
+                // An explicit save folder is used verbatim (no category subfolder).
+                let dir = save_dir_for(&settings, category, save_dir_override.as_deref());
                 let save_path = unique_dest_in_dir(&dir, &filename, &reserved);
                 let temp_path = temp_path_for(&save_path);
                 reserved.insert(path_key(&save_path.to_string_lossy()));
@@ -714,6 +1141,8 @@ impl DownloadManager {
                     cookies: cookies.clone(),
                     user_agent: user_agent.clone(),
                     custom_filename: custom_name.is_some(),
+                    save_dir_override: save_dir_override.clone(),
+                    note: note.clone(),
                 };
                 self.db.upsert_download(&rec)?;
                 let entry = DownloadEntry {
@@ -931,7 +1360,7 @@ impl DownloadManager {
             item_from_entry(entry)
         };
         if let Some(path) = delete_now {
-            let _ = std::fs::remove_file(path);
+            remove_file_with_retry(&path);
         }
         self.emit_downloads();
         self.schedule();
@@ -979,9 +1408,9 @@ impl DownloadManager {
         }
         if !wait_for_runner {
             if let Some((temp, extra)) = immediate_cleanup {
-                let _ = std::fs::remove_file(temp);
+                remove_file_with_retry(&temp);
                 if let Some(final_path) = extra {
-                    let _ = std::fs::remove_file(final_path);
+                    remove_file_with_retry(&final_path);
                 }
             }
             self.emit_downloads();
@@ -1086,7 +1515,7 @@ impl DownloadManager {
         let item = {
             let mut inner = lock_inner(&self.inner);
             let settings = inner.settings.clone();
-            let (status, old_category, old_save, old_temp, was_alive) = {
+            let (status, old_category, old_save, old_temp, was_alive, save_dir_override) = {
                 let entry = inner
                     .downloads
                     .get(id)
@@ -1098,6 +1527,7 @@ impl DownloadManager {
                     PathBuf::from(&entry.rec.save_path),
                     PathBuf::from(&entry.rec.temp_path),
                     entry.slot_alive,
+                    entry.rec.save_dir_override.clone(),
                 )
             };
             if status == DownloadStatus::Downloading
@@ -1109,7 +1539,8 @@ impl DownloadManager {
             let (new_save, new_temp) = if category == old_category {
                 (old_save.clone(), old_temp.clone())
             } else {
-                let desired_dir = download_dir_for(&settings, category);
+                // A per-download folder override keeps winning over the category folder.
+                let desired_dir = save_dir_for(&settings, category, save_dir_override.as_deref());
                 let current_dir = old_save
                     .parent()
                     .map(|p| p.to_path_buf())
@@ -1122,8 +1553,14 @@ impl DownloadManager {
                         .get(id)
                         .map(|e| e.rec.filename.clone())
                         .unwrap_or_default();
-                    let new_save =
-                        compute_save_path(&settings, category, &filename, &inner, id);
+                    let new_save = compute_save_path(
+                        &settings,
+                        category,
+                        &filename,
+                        save_dir_override.as_deref(),
+                        &inner,
+                        id,
+                    );
                     let new_temp = temp_path_for(&new_save);
                     if let Some(parent) = new_save.parent() {
                         std::fs::create_dir_all(parent).map_err(|e| {
@@ -1257,6 +1694,8 @@ impl DownloadManager {
             start: Some(true),
             source: Some(record.link.source.to_download_source()),
             filename: record.link.filename.clone(),
+            save_dir: None,
+            note: None,
         };
         let created = self.add_downloads(request)?;
         let Some(item) = created.into_iter().next() else {
@@ -1434,7 +1873,9 @@ async fn cleanup_removed_download(
     final_to_delete: Option<PathBuf>,
 ) {
     // Wait for the runner to exit (it observes the cancelled token promptly).
-    for _ in 0..800 {
+    // This must not give up early: removing the `.goliath.part` while a worker
+    // still holds its handle fails on Windows and would leak the whole partial.
+    for _ in 0..2400 {
         let done = {
             let inner = lock_inner(&mgr.inner);
             match inner.downloads.get(&id) {
@@ -1451,9 +1892,9 @@ async fn cleanup_removed_download(
         let mut inner = lock_inner(&mgr.inner);
         inner.downloads.remove(&id);
     }
-    let _ = std::fs::remove_file(temp_path);
+    remove_file_with_retry(&temp_path);
     if let Some(path) = final_to_delete {
-        let _ = std::fs::remove_file(path);
+        remove_file_with_retry(&path);
     }
     mgr.emit_downloads();
     mgr.schedule();
@@ -1612,14 +2053,9 @@ async fn execute_download(
             settings.min_segment_bytes(),
             per_download,
         );
-        let file = match open_partial_resume(&temp_path, probe.total_size) {
+        let file = match open_partial_resume(&temp_path, probe.total_size, &rec.filename) {
             Ok(f) => f,
-            Err(e) => {
-                return ExecOutcome::Failed(RunFailure::new(
-                    "disk",
-                    format!("Failed to open the partial file for resuming: {e}"),
-                ))
-            }
+            Err(failure) => return ExecOutcome::Failed(failure),
         };
         let attach = {
             let mut inner = lock_inner(&mgr.inner);
@@ -1712,7 +2148,10 @@ async fn execute_download(
         };
 
         // Compute paths and update the record atomically under the lock.
-        let (temp_path, attach) = {
+        // Paths are always recomputed from the current settings, so a retry
+        // after a failure with 0 bytes downloaded lands in the (possibly new)
+        // downloadDir / category folder.
+        let (temp_path, attach, stale_temp) = {
             let mut inner = lock_inner(&mgr.inner);
             let attach_check = inner
                 .downloads
@@ -1724,11 +2163,31 @@ async fn execute_download(
                 })
                 .unwrap_or(false);
             if !attach_check {
-                (PathBuf::new(), false)
+                (PathBuf::new(), false, None)
             } else {
-                let save_path =
-                    compute_save_path(&settings, new_category, &new_filename, &inner, id);
+                let previous_temp = inner
+                    .downloads
+                    .get(id)
+                    .map(|e| e.rec.temp_path.clone())
+                    .unwrap_or_default();
+                // Keep an explicit per-download folder override across fresh
+                // starts and 0-byte retries; otherwise use the category folder.
+                let save_path = compute_save_path(
+                    &settings,
+                    new_category,
+                    &new_filename,
+                    rec.save_dir_override.as_deref(),
+                    &inner,
+                    id,
+                );
                 let temp_path = temp_path_for(&save_path);
+                let stale_temp = if previous_temp.is_empty()
+                    || Path::new(&previous_temp) == temp_path.as_path()
+                {
+                    None
+                } else {
+                    Some(PathBuf::from(previous_temp))
+                };
                 let entry = inner.downloads.get_mut(id).expect("checked above");
                 entry.rec.filename = new_filename.clone();
                 entry.rec.category = new_category;
@@ -1756,23 +2215,29 @@ async fn execute_download(
                     .set_rate(kbps_to_bytes_per_sec(entry.rec.speed_limit_kbps));
                 entry.live = Some(live.clone());
                 let _ = mgr.db.upsert_download(&entry.rec);
-                (temp_path, true)
+                (temp_path, true, stale_temp)
             }
         };
         if !attach {
             return ExecOutcome::Cancelled;
         }
 
-        // Create the partial file outside the lock.
-        let file = match create_partial_file(&temp_path, if range_mode { Some(probe.total_size) } else { None }) {
+        // Create the partial file outside the lock. The free-space preflight
+        // runs first and never creates or truncates the partial when it fails.
+        let file = match create_partial_file(
+            &temp_path,
+            if range_mode { Some(probe.total_size) } else { None },
+            &new_filename,
+        ) {
             Ok(f) => f,
-            Err(e) => {
-                return ExecOutcome::Failed(RunFailure::new(
-                    "disk",
-                    format!("Failed to create the partial file: {e}"),
-                ))
-            }
+            Err(failure) => return ExecOutcome::Failed(failure),
         };
+        // If the fresh start moved to another folder (e.g. the download folder
+        // changed before a retry), drop the stale partial from the old location
+        // once the new partial exists.
+        if let Some(old_temp) = stale_temp {
+            let _ = std::fs::remove_file(old_temp);
+        }
         {
             let mut inner = lock_inner(&mgr.inner);
             if let Some(entry) = inner.downloads.get_mut(id) {
@@ -1818,40 +2283,627 @@ async fn execute_download(
         run_single_stream(ctx, cancel.clone()).await
     };
 
-    match engine_outcome {
+    let outcome = match engine_outcome {
         EngineOutcome::Cancelled => ExecOutcome::Cancelled,
         EngineOutcome::Failed(failure) => ExecOutcome::Failed(failure),
         EngineOutcome::Completed => finalize_completed(&mgr, id, run_id, plan).await,
+    };
+    // Storage-full failures reported by the engine or finalize step ("disk"
+    // with ENOSPC wording) become the dedicated `insufficient_space` code with
+    // a clearer, contextual message. Other disk errors stay `"disk"`.
+    match outcome {
+        ExecOutcome::Failed(failure) if failure.code == "disk" => {
+            ExecOutcome::Failed(reclassify_disk_failure(&mgr, id, failure))
+        }
+        other => other,
     }
 }
 
-fn open_partial_resume(path: &Path, total_size: u64) -> std::io::Result<File> {
+// ---------------------------------------------------------------------------
+// Disk-space preflight helpers
+// ---------------------------------------------------------------------------
+
+const BYTE_UNITS: [&str; 6] = ["B", "KB", "MB", "GB", "TB", "PB"];
+
+/// Format a byte count the same way as the frontend `formatBytes` helper:
+/// 1024-based units with adaptive decimals (`50.9 GB`, `816 MB`, `1.5 KB`, `0 B`).
+pub fn format_bytes(bytes: u64) -> String {
+    if bytes == 0 {
+        return "0 B".to_string();
+    }
+    let mut value = bytes as f64;
+    let mut unit = 0usize;
+    while value >= 1024.0 && unit < BYTE_UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    let digits = if unit == 0 || value >= 100.0 {
+        0
+    } else if value >= 10.0 {
+        1
+    } else {
+        2
+    };
+    let formatted = format!("{value:.digits$}");
+    let trimmed = if formatted.contains('.') {
+        formatted
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string()
+    } else {
+        formatted
+    };
+    format!("{trimmed} {}", BYTE_UNITS[unit])
+}
+
+/// Canonical insufficient-space detail sentence.
+fn standard_space_message(
+    needed: u64,
+    available: u64,
+    filename: &str,
+    folder: &str,
+    root: &str,
+) -> String {
+    format!(
+        "Not enough free space to save \"{filename}\" (needs {}, but only {} is free on {root}). Folder: {folder}. Change the download folder in Settings or free up space, then retry.",
+        format_bytes(needed),
+        format_bytes(available)
+    )
+}
+
+/// Free-space preflight decision helper: returns the human-readable detail when
+/// `needed` bytes do not fit into `available` bytes, or `None` when the write
+/// can proceed. All inputs are injected so it is unit-testable without filling
+/// a disk.
+pub fn check_space_needed(
+    needed: u64,
+    available: u64,
+    filename: &str,
+    folder: &str,
+    root: &str,
+) -> Option<String> {
+    if needed <= available {
+        None
+    } else {
+        Some(standard_space_message(needed, available, filename, folder, root))
+    }
+}
+
+fn root_label_for(path: &Path) -> Option<String> {
+    use std::path::{Component, Prefix};
+    for component in path.components() {
+        match component {
+            Component::Prefix(prefix) => {
+                return Some(match prefix.kind() {
+                    Prefix::Disk(b) | Prefix::VerbatimDisk(b) => {
+                        format!("{}:", (b as char).to_ascii_uppercase())
+                    }
+                    Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => format!(
+                        "\\\\{}\\{}",
+                        server.to_string_lossy(),
+                        share.to_string_lossy()
+                    ),
+                    _ => prefix.as_os_str().to_string_lossy().into_owned(),
+                });
+            }
+            Component::RootDir => {
+                return Some(if cfg!(windows) {
+                    "\\".to_string()
+                } else {
+                    "/".to_string()
+                });
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Best-effort drive/root label for a path (`C:` on Windows, `/` on Unix,
+/// `\\server\share` for UNC paths). Falls back to the current directory's root
+/// or `"this drive"`.
+pub fn drive_root_label(path: &Path) -> String {
+    if let Some(label) = root_label_for(path) {
+        return label;
+    }
+    if let Ok(absolute) = std::path::absolute(path) {
+        if let Some(label) = root_label_for(&absolute) {
+            return label;
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        if let Some(label) = root_label_for(&cwd) {
+            return label;
+        }
+    }
+    "this drive".to_string()
+}
+
+/// `true` when an I/O error means the volume ran out of space (Windows raw OS
+/// errors 112 / 39, Unix `ENOSPC` 28, `ErrorKind::StorageFull`, or equivalent
+/// wording).
+pub fn is_storage_full_error(err: &std::io::Error) -> bool {
+    #[cfg(windows)]
+    if matches!(err.raw_os_error(), Some(112) | Some(39)) {
+        return true;
+    }
+    #[cfg(unix)]
+    if err.raw_os_error() == Some(28) {
+        return true;
+    }
+    if format!("{:?}", err.kind()) == "StorageFull" {
+        return true;
+    }
+    is_out_of_space_message(&err.to_string())
+}
+
+/// `true` when a free-form error message indicates an out-of-space condition.
+pub fn is_out_of_space_message(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    [
+        "not enough space",
+        "os error 112",
+        "os error 28",
+        "storage full",
+        "no space left",
+        "disk full",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+fn parent_or_dot(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
+fn free_space_note(folder: &Path) -> String {
+    match fs2::available_space(folder) {
+        Ok(available) => format!(
+            " Free space available on {} is {}.",
+            drive_root_label(folder),
+            format_bytes(available)
+        ),
+        Err(_) => String::new(),
+    }
+}
+
+/// Mark an open file as sparse so `set_len(total)` records the logical size
+/// immediately without reserving clusters for bytes that have not arrived yet.
+/// Disk usage then grows with actual downloaded data instead of jumping to the
+/// full file size at the start, and deleting the partial frees exactly what was
+/// written. Best-effort: failures fall back to regular preallocation.
+#[cfg(windows)]
+pub(crate) fn mark_file_sparse(file: &File) -> std::io::Result<()> {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn DeviceIoControl(
+            h_device: *mut c_void,
+            dw_io_control_code: u32,
+            lp_in_buffer: *const c_void,
+            n_in_buffer_size: u32,
+            lp_out_buffer: *mut c_void,
+            n_out_buffer_size: u32,
+            lp_bytes_returned: *mut u32,
+            lp_overlapped: *mut c_void,
+        ) -> i32;
+    }
+    const FSCTL_SET_SPARSE: u32 = 0x0009_00C4;
+    let mut returned = 0u32;
+    let ok = unsafe {
+        DeviceIoControl(
+            file.as_raw_handle() as *mut c_void,
+            FSCTL_SET_SPARSE,
+            std::ptr::null(),
+            0,
+            std::ptr::null_mut(),
+            0,
+            &mut returned,
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn mark_file_sparse(_file: &File) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Bytes actually allocated to `path` on disk. Unlike `metadata().len()` this
+/// is the cluster usage of a sparse/compressed file, which is what truncating
+/// or deleting the partial actually frees.
+#[cfg(windows)]
+pub(crate) fn allocated_file_size(path: &Path) -> u64 {
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCompressedFileSizeW(
+            lp_file_name: *const u16,
+            lp_file_size_high: *mut u32,
+        ) -> u32;
+    }
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut high = 0u32;
+    let low = unsafe { GetCompressedFileSizeW(wide.as_ptr(), &mut high) };
+    if low != u32::MAX || std::io::Error::last_os_error().raw_os_error() == Some(0) {
+        ((high as u64) << 32) | (low as u64)
+    } else {
+        std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
+    }
+}
+
+#[cfg(unix)]
+pub(crate) fn allocated_file_size(path: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path)
+        .map(|m| m.blocks().saturating_mul(512))
+        .unwrap_or(0)
+}
+
+#[cfg(not(any(windows, unix)))]
+pub(crate) fn allocated_file_size(path: &Path) -> u64 {
+    std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
+}
+
+/// Delete a file with a few short retries. After a runner stops, Windows can
+/// briefly keep the handle alive for a few milliseconds; without retries the
+/// huge preallocated partial would be left behind until the next restart.
+fn remove_file_with_retry(path: &Path) {
+    for attempt in 0..25 {
+        match std::fs::remove_file(path) {
+            Ok(()) => return,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(_) if attempt < 24 => std::thread::sleep(std::time::Duration::from_millis(80)),
+            Err(_) => return,
+        }
+    }
+}
+
+/// Remove `.goliath.part` files in the configured download folders that no
+/// active/paused/failed/cancelled row references. This is a safety net for
+/// partials orphaned by older versions or a crash during Remove.
+fn cleanup_orphan_partials(downloads: &HashMap<String, DownloadEntry>, settings: &Settings) {
+    let referenced: HashSet<String> = downloads
+        .values()
+        .filter(|e| e.rec.status != DownloadStatus::Cancelled)
+        .map(|e| path_key(&e.rec.temp_path))
+        .collect();
+    let base = PathBuf::from(&settings.download_dir);
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if settings.organize_by_category {
+        for folder in settings.category_folders.values() {
+            let folder = folder.trim();
+            if !folder.is_empty() {
+                dirs.push(base.join(folder));
+            }
+        }
+    }
+    dirs.push(base);
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let is_partial = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.ends_with(PART_SUFFIX))
+                .unwrap_or(false);
+            if is_partial && !referenced.contains(&path_key(&path.to_string_lossy())) {
+                remove_file_with_retry(&path);
+            }
+        }
+    }
+}
+
+fn insufficient_space_failure(
+    needed: u64,
+    available: Option<u64>,
+    filename: &str,
+    folder: &str,
+    root: &str,
+) -> RunFailure {
+    if needed == 0 {
+        return RunFailure::new(
+            "insufficient_space",
+            format!(
+                "Not enough free space to start saving \"{filename}\". Folder: {folder}. Change the download folder in Settings or free up space, then retry."
+            ),
+        );
+    }
+    let message = match available {
+        Some(available) if needed > available => {
+            standard_space_message(needed, available, filename, folder, root)
+        }
+        Some(available) => format!(
+            "Not enough free space to save \"{filename}\" (needs {}, but only {} is reported free on {root} and the disk rejected the write). Folder: {folder}. Change the download folder in Settings or free up space, then retry.",
+            format_bytes(needed),
+            format_bytes(available)
+        ),
+        None => format!(
+            "Not enough free space to save \"{filename}\" (needs {}). Folder: {folder}. Change the download folder in Settings or free up space, then retry.",
+            format_bytes(needed)
+        ),
+    };
+    RunFailure::new("insufficient_space", message)
+}
+
+/// Open an existing partial file for resuming. If the file has to grow, verify
+/// that the additional bytes fit on the volume before touching it.
+pub(crate) fn open_partial_resume(
+    path: &Path,
+    total_size: u64,
+    display_filename: &str,
+) -> Result<File, RunFailure> {
+    let folder = parent_or_dot(path);
+    let folder_display = folder.display().to_string();
+    let root = drive_root_label(folder);
+    let open_err = |e: std::io::Error| {
+        RunFailure::new(
+            "disk",
+            format!(
+                "Failed to open the partial file \"{}\": {e}.{}",
+                path.display(),
+                free_space_note(folder)
+            ),
+        )
+    };
     let file = OpenOptions::new()
         .read(true)
         .write(true)
         .create(false)
-        .open(path)?;
-    let len = file.metadata()?.len();
+        .open(path)
+        .map_err(open_err)?;
+    let len = file.metadata().map_err(open_err)?.len();
+    // Keep the partial sparse so any growth does not reserve unwritten space.
+    let _ = mark_file_sparse(&file);
     if len != total_size {
-        file.set_len(total_size)?;
+        if len < total_size {
+            let additional = total_size - len;
+            match fs2::available_space(folder) {
+                Ok(available) if additional > available => {
+                    // Leave the existing partial file untouched.
+                    return Err(RunFailure::new(
+                        "insufficient_space",
+                        standard_space_message(
+                            additional,
+                            available,
+                            display_filename,
+                            &folder_display,
+                            &root,
+                        ),
+                    ));
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    return Err(RunFailure::new(
+                        "disk",
+                        format!(
+                            "Could not check free disk space for \"{folder_display}\": {e}"
+                        ),
+                    ));
+                }
+            }
+        }
+        if let Err(e) = file.set_len(total_size) {
+            if is_storage_full_error(&e) {
+                let available = fs2::available_space(folder).ok();
+                return Err(insufficient_space_failure(
+                    total_size.saturating_sub(len),
+                    available,
+                    display_filename,
+                    &folder_display,
+                    &root,
+                ));
+            }
+            return Err(RunFailure::new(
+                "disk",
+                format!(
+                    "Failed to resize the partial file \"{}\": {e}.{}",
+                    path.display(),
+                    free_space_note(folder)
+                ),
+            ));
+        }
     }
     Ok(file)
 }
 
-fn create_partial_file(path: &Path, preallocate: Option<u64>) -> std::io::Result<File> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+/// Create (or reuse/truncate) the `.goliath.part` file for a fresh download.
+/// When preallocating, check free space first; a failed preflight never
+/// creates or truncates the partial file.
+pub(crate) fn create_partial_file(
+    path: &Path,
+    preallocate: Option<u64>,
+    display_filename: &str,
+) -> Result<File, RunFailure> {
+    let folder = parent_or_dot(path);
+    let folder_display = folder.display().to_string();
+    if let Err(e) = std::fs::create_dir_all(folder) {
+        return Err(RunFailure::new(
+            "disk",
+            format!(
+                "Failed to create the download folder \"{folder_display}\": {e}.{}",
+                free_space_note(folder)
+            ),
+        ));
     }
-    let file = OpenOptions::new()
+    let root = drive_root_label(folder);
+    if let Some(total) = preallocate {
+        // The existing partial (if any) is truncated and reused, so its current
+        // length counts as reclaimable space. Check before touching the file.
+        // Count only clusters actually allocated to an existing partial (sparse
+        // files have a huge logical length but only hold what was downloaded).
+        let existing_alloc = allocated_file_size(path);
+        let available = match fs2::available_space(folder) {
+            Ok(available) => available.saturating_add(existing_alloc),
+            Err(e) => {
+                return Err(RunFailure::new(
+                    "disk",
+                    format!("Could not check free disk space for \"{folder_display}\": {e}"),
+                ));
+            }
+        };
+        if let Some(message) =
+            check_space_needed(total, available, display_filename, &folder_display, &root)
+        {
+            return Err(RunFailure::new("insufficient_space", message));
+        }
+    }
+    let file = match OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(true)
-        .open(path)?;
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(e) => {
+            if is_storage_full_error(&e) {
+                let available = fs2::available_space(folder).ok();
+                return Err(insufficient_space_failure(
+                    preallocate.unwrap_or(0),
+                    available,
+                    display_filename,
+                    &folder_display,
+                    &root,
+                ));
+            }
+            return Err(RunFailure::new(
+                "disk",
+                format!(
+                    "Failed to create the partial file \"{}\": {e}.{}",
+                    path.display(),
+                    free_space_note(folder)
+                ),
+            ));
+        }
+    };
+    // Sparse preallocation: set the logical length to the full size for
+    // positioned writes/resume, but let clusters be allocated only as data
+    // actually arrives. This avoids filling the drive up front (and the heavy
+    // disk churn that causes) and makes deleting the partial free real usage.
+    let _ = mark_file_sparse(&file);
     if let Some(total) = preallocate {
-        file.set_len(total)?;
+        if let Err(e) = file.set_len(total) {
+            if is_storage_full_error(&e) {
+                let available = fs2::available_space(folder).ok();
+                return Err(insufficient_space_failure(
+                    total,
+                    available,
+                    display_filename,
+                    &folder_display,
+                    &root,
+                ));
+            }
+            return Err(RunFailure::new(
+                "disk",
+                format!(
+                    "Failed to preallocate space for the partial file \"{}\": {e}.{}",
+                    path.display(),
+                    free_space_note(folder)
+                ),
+            ));
+        }
     }
     Ok(file)
+}
+
+/// Re-classify an engine/finalize `"disk"` failure whose message indicates a
+/// full volume (ENOSPC) as `"insufficient_space"` with a clearer, contextual
+/// message. Generic disk failures are returned unchanged.
+pub(crate) fn reclassify_disk_failure(
+    mgr: &Arc<DownloadManager>,
+    id: &str,
+    failure: RunFailure,
+) -> RunFailure {
+    if failure.code != "disk" || !is_out_of_space_message(&failure.message) {
+        return failure;
+    }
+    let info = {
+        let inner = lock_inner(&mgr.inner);
+        inner
+            .downloads
+            .get(id)
+            .filter(|e| !e.removing)
+            .map(|e| {
+                let temp = PathBuf::from(&e.rec.temp_path);
+                let downloaded = e
+                    .live
+                    .as_ref()
+                    .map(|l| l.total_written())
+                    .unwrap_or(e.rec.downloaded);
+                (e.rec.filename.clone(), temp, e.rec.total_size, downloaded)
+            })
+    };
+    let Some((filename, temp_path, total_size, downloaded)) = info else {
+        return RunFailure::new(
+            "insufficient_space",
+            format!(
+                "Not enough free space to finish the download. Free up disk space or change the download folder in Settings, then retry. (Disk reported: {})",
+                failure.message
+            ),
+        );
+    };
+    let folder = parent_or_dot(&temp_path).to_path_buf();
+    let folder_display = folder.display().to_string();
+    let root = drive_root_label(&folder);
+    let available = fs2::available_space(&folder).ok();
+    if total_size > 0 {
+        let remaining = total_size.saturating_sub(downloaded);
+        if let Some(available) = available {
+            if remaining > 0 && remaining > available {
+                return RunFailure::new(
+                    "insufficient_space",
+                    standard_space_message(
+                        remaining,
+                        available,
+                        &filename,
+                        &folder_display,
+                        &root,
+                    ),
+                );
+            }
+            return RunFailure::new(
+                "insufficient_space",
+                format!(
+                    "Not enough free space to save \"{filename}\" (needs {} more; {} reported free on {root}). Folder: {folder_display}. Change the download folder in Settings or free up space, then retry.",
+                    format_bytes(remaining),
+                    format_bytes(available)
+                ),
+            );
+        }
+        return RunFailure::new(
+            "insufficient_space",
+            format!(
+                "Not enough free space to save \"{filename}\" (needs {} more). Folder: {folder_display}. Change the download folder in Settings or free up space, then retry. (Disk reported: {})",
+                format_bytes(remaining),
+                failure.message
+            ),
+        );
+    }
+    RunFailure::new(
+        "insufficient_space",
+        format!(
+            "Not enough free space to save \"{filename}\". Folder: {folder_display}. Change the download folder in Settings or free up space, then retry. (Disk reported: {})",
+            failure.message
+        ),
+    )
 }
 
 async fn finalize_completed(
@@ -1881,7 +2933,7 @@ async fn finalize_completed(
     // Drop every file handle so the rename succeeds on Windows.
     drop(plan.file);
 
-    let (source_temp, filename, category, mut save_path) = {
+    let (source_temp, filename, category, mut save_path, save_dir_override) = {
         let inner = lock_inner(&mgr.inner);
         let Some(entry) = inner.downloads.get(id) else {
             return ExecOutcome::Cancelled;
@@ -1894,6 +2946,7 @@ async fn finalize_completed(
             entry.rec.filename.clone(),
             entry.rec.category,
             PathBuf::from(&entry.rec.save_path),
+            entry.rec.save_dir_override.clone(),
         )
     };
 
@@ -1908,7 +2961,14 @@ async fn finalize_completed(
         };
         if occupied {
             let inner = lock_inner(&mgr.inner);
-            save_path = compute_save_path(&inner.settings, category, &filename, &inner, id);
+            save_path = compute_save_path(
+                &inner.settings,
+                category,
+                &filename,
+                save_dir_override.as_deref(),
+                &inner,
+                id,
+            );
         }
         if let Some(parent) = save_path.parent() {
             if let Err(e) = std::fs::create_dir_all(parent) {
@@ -1973,6 +3033,10 @@ fn finish_download(mgr: &Arc<DownloadManager>, id: &str, run_id: u64, outcome: E
         if entry.run_id != run_id {
             early_return = true;
         } else if entry.removing {
+            // The runner is exiting after a Remove. Every worker has joined and
+            // `execute_download` dropped its file handles, so delete the partial
+            // here as well as in the cleanup task (idempotent, both retry).
+            delete_temp = Some(PathBuf::from(&entry.rec.temp_path));
             entry.slot_alive = false;
             entry.live = None;
             entry.cancel = None;
@@ -2100,12 +3164,12 @@ fn finish_download(mgr: &Arc<DownloadManager>, id: &str, run_id: u64, outcome: E
     }
     if early_return {
         if let Some(path) = delete_temp {
-            let _ = std::fs::remove_file(path);
+            remove_file_with_retry(&path);
         }
         return;
     }
     if let Some(path) = delete_temp {
-        let _ = std::fs::remove_file(path);
+        remove_file_with_retry(&path);
     }
     if do_emit {
         mgr.emit_downloads();

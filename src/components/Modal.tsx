@@ -2,6 +2,12 @@ import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 
+/**
+ * Tracks open modals so that only the topmost one reacts to Esc / Tab when two
+ * dialogs are stacked (e.g. a confirmation dialog opening over another modal).
+ */
+const modalStack: symbol[] = [];
+
 function getFocusable(root: HTMLElement): HTMLElement[] {
   const selector =
     'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -43,6 +49,8 @@ export function Modal({
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = panelRef.current;
+    const token = Symbol("modal");
+    modalStack.push(token);
 
     const timer = window.setTimeout(() => {
       const explicit = initialFocusRef?.current ?? panel?.querySelector<HTMLElement>("[data-autofocus]");
@@ -51,6 +59,7 @@ export function Modal({
     }, 45);
 
     const handleKey = (e: KeyboardEvent) => {
+      if (modalStack[modalStack.length - 1] !== token) return;
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -83,6 +92,8 @@ export function Modal({
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("keydown", handleKey, true);
+      const index = modalStack.indexOf(token);
+      if (index >= 0) modalStack.splice(index, 1);
       if (previous && document.contains(previous)) previous.focus({ preventScroll: true });
     };
     // Intentionally run once per modal mount.

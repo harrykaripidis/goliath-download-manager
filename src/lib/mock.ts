@@ -13,6 +13,9 @@ import type {
   BrowserIntegration,
   Category,
   CategoryRule,
+  CategorySaveDir,
+  ConfirmDownloadRequest,
+  DownloadConfirmationDetails,
   DownloadItem,
   DownloadSource,
   DownloadStatus,
@@ -21,6 +24,7 @@ import type {
   GrabbedLink,
   IntegrationStatus,
   Language,
+  PendingConfirmation,
   SegmentInfo,
   Settings,
   SettingsPatch,
@@ -47,7 +51,7 @@ const CHROME_EXTENSION_ID = "joeegnkoklflfgmgdmjbedpndolidlob";
 const FIREFOX_EXTENSION_ID = "goliath@goliath-download-manager.app";
 
 const APP_INFO: AppInfo = {
-  version: "1.0.0",
+  version: "1.1.0",
   dataDir: DATA_DIR,
   defaultDownloadDir: DOWNLOAD_DIR,
   isPortable: false,
@@ -78,6 +82,14 @@ export type MockEvents = {
   "update://progress": UpdateProgress;
   "update://available": UpdateInfo;
   "ui://new-download": null;
+  "confirm://requested": PendingConfirmation;
+  "settings://updated": Settings;
+};
+
+/** The mock backend plus test/QA helpers that only exist in browser preview mode. */
+export type MockBackend = GoliathApi & {
+  /** Simulates a browser-captured download arriving and emits `confirm://requested`. */
+  simulateBrowserDownload(): Promise<PendingConfirmation>;
 };
 
 const emitter = new TypedEmitter<MockEvents>();
@@ -128,6 +140,15 @@ function cloneLink(link: GrabbedLink): GrabbedLink {
   return { ...link };
 }
 
+function cloneSettings(s: Settings): Settings {
+  return {
+    ...s,
+    categoryFolders: { ...s.categoryFolders },
+    customRules: s.customRules.map((r) => ({ ...r })),
+    rememberedFolders: { ...s.rememberedFolders },
+  };
+}
+
 function storageGet(key: string): string | null {
   try {
     if (typeof localStorage !== "undefined") return localStorage.getItem(key);
@@ -168,7 +189,19 @@ function defaultSettings(): Settings {
     autoCheckUpdates: true,
     updateManifestUrl: "",
     customRules: [],
+    rememberedFolders: {},
   };
+}
+
+function sanitizeRememberedFolders(input: unknown): Partial<Record<Category, string>> {
+  const out: Partial<Record<Category, string>> = {};
+  if (!input || typeof input !== "object") return out;
+  const record = input as Record<string, unknown>;
+  for (const category of CATEGORIES) {
+    const value = record[category];
+    if (typeof value === "string" && value.trim()) out[category] = value.trim();
+  }
+  return out;
 }
 
 function sanitizeRules(input: unknown): CategoryRule[] {
@@ -200,6 +233,7 @@ function loadSettings(): Settings {
       ...parsed,
       categoryFolders: { ...base.categoryFolders, ...(parsed.categoryFolders ?? {}) },
       customRules: sanitizeRules(parsed.customRules ?? []),
+      rememberedFolders: sanitizeRememberedFolders(parsed.rememberedFolders),
     });
   } catch {
     return base;
@@ -232,6 +266,7 @@ function normalizeSettings(input: Settings): Settings {
   next.autoCheckUpdates = Boolean(next.autoCheckUpdates);
   next.updateManifestUrl = typeof next.updateManifestUrl === "string" ? next.updateManifestUrl.trim() : "";
   next.customRules = sanitizeRules(next.customRules);
+  next.rememberedFolders = sanitizeRememberedFolders(next.rememberedFolders);
   return next;
 }
 
@@ -253,16 +288,14 @@ function splitExtension(filename: string): { stem: string; ext: string } {
   return { stem: filename.slice(0, dot), ext: filename.slice(dot) };
 }
 
-/** Compute the save path (unique against other rows) using current settings. */
-function computeSavePath(category: Category, filename: string, ignoreId?: string): { savePath: string; tempPath: string } {
+/** Unique save path for a filename inside an explicit directory. */
+function uniqueSavePathInDir(dir: string, filename: string, ignoreId?: string): { savePath: string; tempPath: string } {
   const used = new Set<string>();
   for (const d of downloads) {
     if (d.id === ignoreId) continue;
     used.add(d.savePath.toLowerCase());
     used.add(d.tempPath.toLowerCase());
   }
-  const folder = settings.categoryFolders[category]?.trim();
-  const dir = settings.organizeByCategory && folder ? joinPath(settings.downloadDir, sanitizeFolder(folder)) : settings.downloadDir;
   const { stem, ext } = splitExtension(filename);
   let candidate = filename;
   let counter = 1;
@@ -274,9 +307,88 @@ function computeSavePath(category: Category, filename: string, ignoreId?: string
   return { savePath, tempPath: `${savePath}.goliath.part` };
 }
 
+/** Default destination directory for a category according to the download settings. */
+function defaultCategoryDir(category: Category): string {
+  const folder = settings.categoryFolders[category]?.trim();
+  return settings.organizeByCategory && folder ? joinPath(settings.downloadDir, sanitizeFolder(folder)) : settings.downloadDir;
+}
+
+/** Destination directory for a category, honouring a folder remembered via the confirmation dialog. */
+function categoryDirWithRemembered(category: Category): string {
+  const remembered = settings.rememberedFolders?.[category]?.trim();
+  return remembered ? remembered : defaultCategoryDir(category);
+}
+
+/** Compute the save path (unique against other rows) using current settings. */
+function computeSavePath(category: Category, filename: string, ignoreId?: string): { savePath: string; tempPath: string } {
+  return uniqueSavePathInDir(defaultCategoryDir(category), filename, ignoreId);
+}
+
 function sanitizeFolder(name: string): string {
   return name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "").replace(/[. ]+$/g, "").trim();
 }
+
+// ── Download confirmation (pending browser captures) ────────────────────────
+
+const GIB = 1024 * MB;
+
+/** Deterministic simulated free space (~158–169 GiB) that varies per folder so changes are visible. */
+function simulateFreeSpace(path: string): number {
+  const key = (path || settings.downloadDir).trim().replace(/[\\/]+$/, "").toLowerCase();
+  const variant = (hashString(key) % 12) * GIB;
+  return 158 * GIB + variant;
+}
+
+const PENDING_POOL: Array<{
+  url: string;
+  filename: string | null;
+  mimeType: string | null;
+  size: number | null;
+  host: string | null;
+}> = [
+  {
+    url: "https://cdn.example.com/videos/goliath-product-demo-4k.mp4",
+    filename: "goliath-product-demo-4k.mp4",
+    mimeType: "video/mp4",
+    size: 1_284_000_000,
+    host: "cdn.example.com",
+  },
+  {
+    url: "https://files.example.org/manuals/network-setup-guide-2026.pdf",
+    filename: "network-setup-guide-2026.pdf",
+    mimeType: "application/pdf",
+    size: 18_400_000,
+    host: "files.example.org",
+  },
+  {
+    url: "https://downloads.example.net/apps/photo-studio-pro-2026-win64.exe",
+    filename: null,
+    mimeType: "application/x-msdownload",
+    size: 312_000_000,
+    host: "downloads.example.net",
+  },
+  {
+    url: "https://mirror.example.org/archives/design-assets-bundle.zip",
+    filename: "design-assets-bundle.zip",
+    mimeType: "application/zip",
+    size: 486_000_000,
+    host: "mirror.example.org",
+  },
+  {
+    url: "https://media.example.com/audio/focus-loops-vol2.mp3",
+    filename: "focus-loops-vol2.mp3",
+    mimeType: "audio/mpeg",
+    size: 96_000_000,
+    host: "media.example.com",
+  },
+  {
+    url: "https://images.example.org/photos/archive/aegean-coast-2026-raw.zip",
+    filename: "aegean-coast-2026-raw.zip",
+    mimeType: "application/zip",
+    size: null,
+    host: "images.example.org",
+  },
+];
 
 // ── Seed data ───────────────────────────────────────────────────────────────
 
@@ -603,6 +715,7 @@ function seedDownloads(): DownloadItem[] {
       etaSeconds: null,
       progress,
       speedLimitKbps: spec.speedLimitKbps ?? 0,
+      note: null,
     });
 
     if (spec.status === "downloading") {
@@ -676,6 +789,9 @@ function seedGrabbedLinks(): GrabbedLink[] {
 let settings: Settings = loadSettings();
 let downloads: DownloadItem[] = [];
 let grabbed: GrabbedLink[] = [];
+let pendingConfirmations: PendingConfirmation[] = [];
+const preparedConfirmations = new Map<string, DownloadConfirmationDetails>();
+let pendingPoolIndex = 0;
 let integrationInstalled = false;
 let tickerId: ReturnType<typeof setInterval> | null = null;
 let lastTickAt = Date.now();
@@ -689,6 +805,9 @@ function resetState(): void {
   settings = loadSettings();
   downloads = seedDownloads();
   grabbed = seedGrabbedLinks();
+  pendingConfirmations = [];
+  preparedConfirmations.clear();
+  pendingPoolIndex = 0;
   integrationInstalled = false;
   clipboardPoolIndex = 0;
   downloadedUpdateInfo = null;
@@ -950,6 +1069,7 @@ function createDownloadFromUrl(
     knownSize?: number | null;
     mimeType?: string | null;
     userAgent?: string | null;
+    note?: string | null;
   },
 ): DownloadItem | null {
   const url = normalizeUrl(rawUrl);
@@ -992,6 +1112,7 @@ function createDownloadFromUrl(
     etaSeconds: null,
     progress: 0,
     speedLimitKbps: 0,
+    note: options.note && options.note.trim() ? options.note.trim() : null,
   };
   downloads.push(item);
   return item;
@@ -1169,9 +1290,42 @@ function integrationStatus(): IntegrationStatus {
   };
 }
 
+// ── Confirmation helpers ────────────────────────────────────────────────────
+
+function buildConfirmationDetails(pending: PendingConfirmation): DownloadConfirmationDetails {
+  const url = normalizeUrl(pending.url) ?? pending.url;
+  const filename = sanitizeFilename(
+    pending.filename ?? guessFilenameFromUrl(url) ?? `${hostFromUrl(url).split(".")[0] || "file"}-download.bin`,
+  );
+  const size = pending.size && pending.size > 0 ? pending.size : estimateSize(url);
+  const mimeType = pending.mimeType ?? null;
+  const host = pending.host ?? (hostFromUrl(url) || null);
+  const category = suggestCategory({ url, filename, mimeType, rules: settings.customRules });
+  const saveDir = categoryDirWithRemembered(category);
+  return {
+    id: pending.id,
+    url,
+    finalUrl: url,
+    filename,
+    mimeType,
+    size,
+    host,
+    resumable: true,
+    supportsRanges: true,
+    category,
+    saveDir,
+    freeSpaceBytes: simulateFreeSpace(saveDir),
+    source: "browser",
+  };
+}
+
+function emitSettingsChanged(): void {
+  emitter.emit("settings://updated", cloneSettings(settings));
+}
+
 // ── Mock backend implementation ─────────────────────────────────────────────
 
-export const mockBackend: GoliathApi = {
+export const mockBackend: MockBackend = {
   async getAppInfo() {
     await delay(40);
     return { ...APP_INFO };
@@ -1179,7 +1333,7 @@ export const mockBackend: GoliathApi = {
 
   async getSettings() {
     await delay(30);
-    return { ...settings, categoryFolders: { ...settings.categoryFolders }, customRules: settings.customRules.map((r) => ({ ...r })) };
+    return cloneSettings(settings);
   },
 
   async updateSettings(patch: SettingsPatch) {
@@ -1191,6 +1345,7 @@ export const mockBackend: GoliathApi = {
         ? { ...settings.categoryFolders, ...patch.categoryFolders }
         : { ...settings.categoryFolders },
       customRules: patch.customRules ? patch.customRules.map((r) => ({ ...r })) : settings.customRules.map((r) => ({ ...r })),
+      rememberedFolders: patch.rememberedFolders ? { ...patch.rememberedFolders } : { ...settings.rememberedFolders },
     };
     settings = normalizeSettings(merged);
     storageSet(SETTINGS_KEY, JSON.stringify(settings));
@@ -1203,7 +1358,8 @@ export const mockBackend: GoliathApi = {
         }
       }
     }
-    return { ...settings, categoryFolders: { ...settings.categoryFolders }, customRules: settings.customRules.map((r) => ({ ...r })) };
+    emitSettingsChanged();
+    return cloneSettings(settings);
   },
 
   async listDownloads() {
@@ -1557,6 +1713,123 @@ export const mockBackend: GoliathApi = {
     if (!downloadedUpdateInfo) throw new Error("update_download_failed: no downloaded update");
   },
 
+  // ── Download confirmation flow ────────────────────────────────────────────
+
+  async simulateBrowserDownload() {
+    const sample = PENDING_POOL[pendingPoolIndex % PENDING_POOL.length];
+    pendingPoolIndex += 1;
+    const pending: PendingConfirmation = {
+      id: uid(),
+      url: sample.url,
+      filename: sample.filename,
+      mimeType: sample.mimeType,
+      size: sample.size,
+      host: sample.host,
+      createdAt: Date.now(),
+    };
+    pendingConfirmations.push(pending);
+    emitter.emit("confirm://requested", { ...pending });
+    return { ...pending };
+  },
+
+  async listPendingConfirmations() {
+    await delay(40);
+    pendingConfirmations.sort((a, b) => b.createdAt - a.createdAt);
+    return pendingConfirmations.map((p) => ({ ...p }));
+  },
+
+  async prepareDownloadConfirmation(id: string) {
+    await delay(420);
+    const pending = pendingConfirmations.find((p) => p.id === id);
+    if (!pending) throw new Error("not_found: pending download does not exist");
+    const details = buildConfirmationDetails(pending);
+    preparedConfirmations.set(id, details);
+    return { ...details };
+  },
+
+  async confirmPendingDownload(request: ConfirmDownloadRequest) {
+    await delay(360);
+    const pending = pendingConfirmations.find((p) => p.id === request.id);
+    if (!pending) throw new Error("not_found: pending download does not exist");
+    if (!CATEGORIES.includes(request.category)) throw new Error("invalid_category");
+    const details = preparedConfirmations.get(request.id) ?? buildConfirmationDetails(pending);
+    const category = request.category;
+    const saveDir = (request.saveDir ?? "").trim() || details.saveDir || categoryDirWithRemembered(category);
+    const destDir = request.ownFolder
+      ? joinPath(saveDir, sanitizeFolder(splitExtension(details.filename).stem) || "download")
+      : saveDir;
+    const { savePath, tempPath } = uniqueSavePathInDir(destDir, details.filename);
+    const note = request.note && request.note.trim() ? request.note.trim().slice(0, 200) : null;
+    const item: DownloadItem = {
+      id: uid(),
+      url: details.url,
+      finalUrl: details.finalUrl,
+      filename: details.filename,
+      category,
+      categoryLocked: true,
+      savePath,
+      tempPath,
+      status: request.start ? "queued" : "paused",
+      totalSize: details.size,
+      downloaded: 0,
+      segments: [],
+      connections: Math.round(clamp(settings.connectionsPerDownload, 1, 32)),
+      supportsRanges: details.supportsRanges,
+      resumable: details.resumable,
+      mimeType: details.mimeType,
+      error: null,
+      errorCode: null,
+      source: details.source,
+      referrer: null,
+      createdAt: Date.now(),
+      startedAt: null,
+      completedAt: null,
+      speedBps: 0,
+      peakSpeedBps: 0,
+      avgSpeedBps: 0,
+      etaSeconds: null,
+      progress: 0,
+      speedLimitKbps: 0,
+      note,
+    };
+
+    pendingConfirmations = pendingConfirmations.filter((p) => p.id !== request.id);
+    preparedConfirmations.delete(request.id);
+
+    if (request.rememberFolder) {
+      settings = normalizeSettings({
+        ...settings,
+        rememberedFolders: { ...settings.rememberedFolders, [category]: saveDir },
+      });
+      storageSet(SETTINGS_KEY, JSON.stringify(settings));
+      emitSettingsChanged();
+    }
+
+    downloads.push(item);
+    if (request.start) promoteQueued(Date.now());
+    emitDownloads();
+    if (request.start) startTickerIfNeeded();
+    return cloneItem(item);
+  },
+
+  async cancelPendingDownload(id: string) {
+    await delay(60);
+    pendingConfirmations = pendingConfirmations.filter((p) => p.id !== id);
+    preparedConfirmations.delete(id);
+  },
+
+  async getCategorySaveDir(category: Category): Promise<CategorySaveDir> {
+    await delay(120);
+    if (!CATEGORIES.includes(category)) throw new Error("invalid_category");
+    const saveDir = categoryDirWithRemembered(category);
+    return { saveDir, freeSpaceBytes: simulateFreeSpace(saveDir) };
+  },
+
+  async getFreeSpace(path: string) {
+    await delay(80);
+    return simulateFreeSpace(path && path.trim() ? path : settings.downloadDir);
+  },
+
   async onDownloadsUpdated(cb) {
     const unlisten = emitter.on("downloads://updated", cb);
     startTickerIfNeeded();
@@ -1578,15 +1851,25 @@ export const mockBackend: GoliathApi = {
   async onNewDownload(cb) {
     return emitter.on("ui://new-download", () => cb());
   },
+
+  async onConfirmRequested(cb) {
+    return emitter.on("confirm://requested", cb);
+  },
+
+  async onSettingsUpdated(cb) {
+    return emitter.on("settings://updated", cb);
+  },
 };
 
-// Expose a small QA hook for browser preview debugging (simulates tray "New Download").
+// Expose a small QA hook for browser preview debugging (tray "New Download",
+// simulated browser captures, and a state reset).
 if (typeof window !== "undefined") {
   const w = window as unknown as Record<string, unknown>;
   if (!w[TICKER_KEY]) {
     w[TICKER_KEY] = true;
     w.__goliathMock = {
       newDownload: () => emitter.emit("ui://new-download", null),
+      simulateBrowserDownload: () => mockBackend.simulateBrowserDownload(),
       reset: () => {
         try {
           localStorage.removeItem(SETTINGS_KEY);

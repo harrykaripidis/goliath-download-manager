@@ -33,6 +33,7 @@ No telemetry. No remote assets. Everything runs and stays on your machine.
 - **Crash recovery** — preallocated `.goliath.part` partial files, positioned writes, SQLite WAL checkpoints every ~350 ms and an automatic pause/resume of interrupted downloads at startup.
 - **Single-stream fallback** — servers without byte-range support are downloaded sequentially (not resumable) with the same speed limiting and progress reporting.
 - **Safe finalize** — data is flushed with `sync_all()` and atomically renamed to the final file; filename collisions get ` (1)`, ` (2)` suffixes.
+- **Disk-space preflight and clear disk errors** — before preallocating a partial file, Goliath checks free space on the destination drive and fails fast with a dedicated `insufficient_space` error showing the required vs available space, the destination drive/folder, and how to pick another download folder in Settings; other disk errors carry clearer details, and retrying after changing the download folder uses the new folder.
 
 ### Queue, lifecycle and speed control
 - **Queue with concurrency limit** (1–8 simultaneous downloads, FIFO by creation order).
@@ -76,7 +77,7 @@ No telemetry. No remote assets. Everything runs and stays on your machine.
 
 ### Option A — Installer (recommended)
 
-1. Download **`GoliathDownloadManager-1.0.0-Setup-x64.exe`** from the [latest release](https://github.com/harrykaripidis/goliath-download-manager/releases/latest).
+1. Download **`GoliathDownloadManager-1.1.0-Setup-x64.exe`** from the [latest release](https://github.com/harrykaripidis/goliath-download-manager/releases/latest).
 2. Run it and approve the UAC prompt. Goliath installs per-machine into `C:\Program Files\Goliath Download Manager` with Start Menu and uninstall entries.
 3. Launch **Goliath Download Manager** from the Start Menu.
 
@@ -85,7 +86,7 @@ No telemetry. No remote assets. Everything runs and stays on your machine.
 
 ### Option B — Portable
 
-1. Download **`GoliathDownloadManager-1.0.0-portable-x64.zip`** and extract it anywhere you can write to.
+1. Download **`GoliathDownloadManager-1.1.0-portable-x64.zip`** and extract it anywhere you can write to.
 2. Run `goliath-download-manager.exe` from the extracted folder. The included `portable.flag` marks the copy as portable, so updates replace files in that folder instead of running the installer.
 
 ### First steps
@@ -180,7 +181,7 @@ npm run release:prepare # latest.json + SHA256SUMS.txt in release/
 Release scripts accept extra options, for example:
 
 ```powershell
-npm run release:prepare -- --notes-file docs/release-notes/v1.0.0.md
+npm run release:prepare -- --notes-file docs/release-notes/v1.1.0.md
 node scripts/release-manifest.mjs --check
 ```
 
@@ -246,9 +247,9 @@ Every release publishes `SHA256SUMS.txt` (all binary assets) and `latest.json` (
 **PowerShell**
 
 ```powershell
-Get-FileHash .\GoliathDownloadManager-1.0.0-Setup-x64.exe -Algorithm SHA256
+Get-FileHash .\GoliathDownloadManager-1.1.0-Setup-x64.exe -Algorithm SHA256
 # or
-certutil -hashfile .\GoliathDownloadManager-1.0.0-Setup-x64.exe SHA256
+certutil -hashfile .\GoliathDownloadManager-1.1.0-Setup-x64.exe SHA256
 ```
 
 **Linux / macOS** (after downloading `SHA256SUMS.txt` and the assets into one folder)
@@ -260,14 +261,14 @@ sha256sum -c SHA256SUMS.txt
 Maintainers can validate a local `release/` folder produced by `npm run release:prepare` (schema, URLs, sizes, hashes and file headers):
 
 ```powershell
-node scripts/release-manifest.mjs --check --tag v1.0.0
+node scripts/release-manifest.mjs --check --tag v1.1.0
 ```
 
 The app repeats the SHA-256 check itself on every downloaded update and deletes the file if it does not match.
 
 ## Limitations and roadmap
 
-**Current limitations (1.0.0)**
+**Current limitations (1.1.0)**
 
 - **HTTP/HTTPS only** — no FTP/SFTP, BitTorrent/magnet, Metalink, or video-site stream extraction. URLs must be direct downloadable resources.
 - **Single-stream fallback** — servers that ignore `Range` requests download in one connection and cannot be resumed mid-file.
@@ -289,11 +290,11 @@ The app repeats the SHA-256 check itself on every downloaded update and deletes 
 
 Built with [Tauri](https://tauri.app), [Rust](https://www.rust-lang.org), [Tokio](https://tokio.rs), [reqwest](https://github.com/seanmonstar/reqwest), [rusqlite](https://github.com/rusqlite/rusqlite), [axum](https://github.com/tokio-rs/axum), [React](https://react.dev), [Vite](https://vite.dev), [TypeScript](https://www.typescriptlang.org), [lucide-react](https://lucide.dev), [motion](https://motion.dev) and the [Inter](https://rsms.me/inter/) typeface.
 
-Created and maintained by **Harry Karipidis**.
+Created and maintained by **Harris Karipidis**.
 
 ## License
 
-[MIT](LICENSE) © 2026 Harry Karipidis.
+[MIT](LICENSE) © 2026 Harris Karipidis.
 
 ---
 

@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use futures_util::StreamExt;
@@ -411,6 +411,14 @@ async fn write_chunk(file: Arc<File>, data: Bytes, offset: u64) -> io::Result<()
         .map_err(|e| io::Error::other(format!("write task failed: {e}")))?
 }
 
+/// Coalesce network chunks into larger positioned writes. One 256 KiB write per
+/// worker instead of one tiny blocking task per socket read keeps CPU and thread
+/// pool churn low on fast connections (and with 32 workers).
+const WRITE_BATCH_BYTES: usize = 256 * 1024;
+/// Flush a partially filled batch after this much quiet time so slow connections
+/// still show responsive progress and cancellation/checkpoints stay fresh.
+const WRITE_BATCH_LINGER: Duration = Duration::from_millis(80);
+
 // ---------------------------------------------------------------------------
 // Range (segmented) download
 // ---------------------------------------------------------------------------
@@ -508,22 +516,42 @@ async fn fetch_range_into_segment(
     }
 
     let mut stream = resp.bytes_stream();
+    let mut pending: Vec<u8> = Vec::with_capacity(WRITE_BATCH_BYTES);
+    let mut batch_started: Option<Instant> = None;
     loop {
+        let wait = if pending.is_empty() { STREAM_STALL_TIMEOUT } else { WRITE_BATCH_LINGER };
         let next = tokio::select! {
             biased;
             _ = cancel.cancelled() => return Err(FetchErr::Cancelled),
-            r = tokio::time::timeout(STREAM_STALL_TIMEOUT, stream.next()) => r,
+            r = tokio::time::timeout(wait, stream.next()) => r,
         };
         let chunk = match next {
             Err(_elapsed) => {
+                if !pending.is_empty() {
+                    // Quiet connection: flush what we have, then keep waiting with
+                    // the full stall timeout on the next iteration.
+                    batch_started = None;
+                    if flush_range_batch(ctx, seg, &mut pending).await? {
+                        finish_segment(seg);
+                        return Ok(StreamEnd::SegmentFull);
+                    }
+                    continue;
+                }
                 return Err(FetchErr::Retryable {
                     code: "timeout",
                     message: "The connection stalled while downloading".to_string(),
-                })
+                });
             }
             Ok(None) => break,
             Ok(Some(Err(e))) => {
                 let (code, message) = classify_reqwest(e, "reading data");
+                // Preserve any valid bytes received before the connection broke.
+                if !pending.is_empty() {
+                    if flush_range_batch(ctx, seg, &mut pending).await? {
+                        finish_segment(seg);
+                        return Ok(StreamEnd::SegmentFull);
+                    }
+                }
                 return Err(FetchErr::Retryable { code, message });
             }
             Ok(Some(Ok(bytes))) => bytes,
@@ -540,55 +568,28 @@ async fn fetch_range_into_segment(
             return Err(FetchErr::Cancelled);
         }
 
-        // Reservation protocol: clamp to the (possibly shrunken) segment end.
-        let (allowed, offset, full) = {
-            let _guard = lock_unpoisoned(&seg.write_lock);
-            let end_now = seg.end.load(Ordering::Acquire);
-            let cur_now = seg.cursor.load(Ordering::Acquire);
-            if cur_now >= end_now {
-                (0u64, cur_now, true)
-            } else {
-                let allowed = (chunk.len() as u64).min(end_now - cur_now);
-                seg.cursor.store(cur_now + allowed, Ordering::Release);
-                (allowed, cur_now, allowed < chunk.len() as u64)
-            }
-        };
-        if allowed == 0 {
-            finish_segment(seg);
-            return Ok(StreamEnd::SegmentFull);
+        if pending.is_empty() {
+            batch_started = Some(Instant::now());
         }
-
-        let data = chunk.slice(0..allowed as usize);
-        match write_chunk(ctx.file.clone(), data, offset).await {
-            Ok(()) => {
-                seg.written.fetch_add(allowed, Ordering::AcqRel);
-                ctx.live.written.fetch_add(allowed, Ordering::AcqRel);
+        pending.extend_from_slice(&chunk);
+        let batch_full = pending.len() >= WRITE_BATCH_BYTES;
+        let batch_old = batch_started
+            .map(|t| t.elapsed() >= WRITE_BATCH_LINGER)
+            .unwrap_or(false);
+        if batch_full || batch_old {
+            batch_started = None;
+            if flush_range_batch(ctx, seg, &mut pending).await? {
+                finish_segment(seg);
+                return Ok(StreamEnd::SegmentFull);
             }
-            Err(e) => {
-                // Roll the reservation back; the download fails with `disk`.
-                {
-                    let _guard = lock_unpoisoned(&seg.write_lock);
-                    if seg.cursor.load(Ordering::Acquire) == offset + allowed {
-                        seg.cursor.store(offset, Ordering::Release);
-                    }
-                }
-                return Err(FetchErr::Fatal(RunFailure::new(
-                    "disk",
-                    format!("Failed to write data to disk: {e}"),
-                )));
-            }
-        }
-
-        let (cur_now, end_now) = (
-            seg.cursor.load(Ordering::Acquire),
-            seg.end.load(Ordering::Acquire),
-        );
-        if full || cur_now >= end_now {
-            finish_segment(seg);
-            return Ok(StreamEnd::SegmentFull);
         }
     }
 
+    // End of stream: flush anything still buffered.
+    if flush_range_batch(ctx, seg, &mut pending).await? {
+        finish_segment(seg);
+        return Ok(StreamEnd::SegmentFull);
+    }
     let (cur_now, end_now) = (
         seg.cursor.load(Ordering::Acquire),
         seg.end.load(Ordering::Acquire),
@@ -600,6 +601,57 @@ async fn fetch_range_into_segment(
             code: "network",
             message: "The connection closed before the segment finished".to_string(),
         })
+    }
+}
+
+/// Write buffered bytes for a range segment with one positioned write.
+/// Reserves only the portion that still fits inside the (possibly shrunken)
+/// segment range, so concurrent splits never overlap. Returns `true` when the
+/// segment is finished (full or swallowed by a split).
+async fn flush_range_batch(
+    ctx: &RangeWorkerCtx,
+    seg: &Arc<LiveSegment>,
+    pending: &mut Vec<u8>,
+) -> Result<bool, FetchErr> {
+    if pending.is_empty() {
+        return Ok(seg.cursor.load(Ordering::Acquire) >= seg.end.load(Ordering::Acquire));
+    }
+    let batch_len = pending.len() as u64;
+    let (allowed, offset) = {
+        let _guard = lock_unpoisoned(&seg.write_lock);
+        let end_now = seg.end.load(Ordering::Acquire);
+        let cur_now = seg.cursor.load(Ordering::Acquire);
+        if cur_now >= end_now {
+            pending.clear();
+            return Ok(true);
+        }
+        let allowed = batch_len.min(end_now - cur_now);
+        seg.cursor.store(cur_now + allowed, Ordering::Release);
+        (allowed, cur_now)
+    };
+    let data = Bytes::copy_from_slice(&pending[..allowed as usize]);
+    pending.clear();
+    match write_chunk(ctx.file.clone(), data, offset).await {
+        Ok(()) => {
+            seg.written.fetch_add(allowed, Ordering::AcqRel);
+            ctx.live.written.fetch_add(allowed, Ordering::AcqRel);
+            let cur_now = seg.cursor.load(Ordering::Acquire);
+            let end_now = seg.end.load(Ordering::Acquire);
+            Ok(allowed < batch_len || cur_now >= end_now)
+        }
+        Err(e) => {
+            // Roll the reservation back; the download fails with `disk`.
+            {
+                let _guard = lock_unpoisoned(&seg.write_lock);
+                if seg.cursor.load(Ordering::Acquire) == offset + allowed {
+                    seg.cursor.store(offset, Ordering::Release);
+                }
+            }
+            Err(FetchErr::Fatal(RunFailure::new(
+                "disk",
+                format!("Failed to write data to disk: {e}"),
+            )))
+        }
     }
 }
 
@@ -871,22 +923,33 @@ async fn single_stream_attempt(
     }
 
     let mut stream = resp.bytes_stream();
+    let mut pending: Vec<u8> = Vec::with_capacity(WRITE_BATCH_BYTES);
+    let mut batch_started: Option<Instant> = None;
     loop {
+        let wait = if pending.is_empty() { STREAM_STALL_TIMEOUT } else { WRITE_BATCH_LINGER };
         let next = tokio::select! {
             biased;
             _ = cancel.cancelled() => return Err(SingleErr::Cancelled),
-            r = tokio::time::timeout(STREAM_STALL_TIMEOUT, stream.next()) => r,
+            r = tokio::time::timeout(wait, stream.next()) => r,
         };
         let chunk = match next {
             Err(_elapsed) => {
+                if !pending.is_empty() {
+                    batch_started = None;
+                    flush_single_batch(ctx, *known_total, &mut pending).await?;
+                    continue;
+                }
                 return Err(SingleErr::Retryable {
                     code: "timeout",
                     message: "The connection stalled while downloading".to_string(),
-                })
+                });
             }
             Ok(None) => break,
             Ok(Some(Err(e))) => {
                 let (code, message) = classify_reqwest(e, "reading data");
+                if !pending.is_empty() {
+                    flush_single_batch(ctx, *known_total, &mut pending).await?;
+                }
                 return Err(SingleErr::Retryable { code, message });
             }
             Ok(Some(Ok(bytes))) => bytes,
@@ -900,44 +963,21 @@ async fn single_stream_attempt(
         if !ctx.live.per_download.acquire(chunk.len() as u64, cancel).await {
             return Err(SingleErr::Cancelled);
         }
-
-        let offset = {
-            let segs = lock_unpoisoned(&ctx.live.segments);
-            match segs.first() {
-                Some(seg) => {
-                    let cur = seg.cursor.load(Ordering::Acquire);
-                    seg.cursor.store(cur + chunk.len() as u64, Ordering::Release);
-                    cur
-                }
-                None => return Err(SingleErr::Fatal(RunFailure::new("unknown", "Missing segment state"))),
-            }
-        };
-        match write_chunk(ctx.file.clone(), chunk.clone(), offset).await {
-            Ok(()) => {
-                let segs = lock_unpoisoned(&ctx.live.segments);
-                if let Some(seg) = segs.first() {
-                    seg.written.fetch_add(chunk.len() as u64, Ordering::AcqRel);
-                    let written_now = seg.written.load(Ordering::Acquire);
-                    if *known_total > 0 {
-                        seg.end.store((*known_total).max(written_now), Ordering::Release);
-                    } else {
-                        seg.end.store(written_now, Ordering::Release);
-                    }
-                }
-                ctx.live.written.fetch_add(chunk.len() as u64, Ordering::AcqRel);
-            }
-            Err(e) => {
-                let segs = lock_unpoisoned(&ctx.live.segments);
-                if let Some(seg) = segs.first() {
-                    seg.cursor.store(offset, Ordering::Release);
-                }
-                return Err(SingleErr::Fatal(RunFailure::new(
-                    "disk",
-                    format!("Failed to write data to disk: {e}"),
-                )));
-            }
+        if pending.is_empty() {
+            batch_started = Some(Instant::now());
+        }
+        pending.extend_from_slice(&chunk);
+        let batch_full = pending.len() >= WRITE_BATCH_BYTES;
+        let batch_old = batch_started
+            .map(|t| t.elapsed() >= WRITE_BATCH_LINGER)
+            .unwrap_or(false);
+        if batch_full || batch_old {
+            batch_started = None;
+            flush_single_batch(ctx, *known_total, &mut pending).await?;
         }
     }
+
+    flush_single_batch(ctx, *known_total, &mut pending).await?;
 
     let written = ctx.live.total_written();
     if *known_total > 0 && written < *known_total {
@@ -949,6 +989,64 @@ async fn single_stream_attempt(
     let total = (*known_total).max(written);
     finish_single_stream(&ctx.live, total);
     Ok(())
+}
+
+/// Write buffered bytes for the single-stream segment with one positioned write.
+async fn flush_single_batch(
+    ctx: &SingleStreamCtx,
+    known_total: u64,
+    pending: &mut Vec<u8>,
+) -> Result<(), SingleErr> {
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let batch_len = pending.len() as u64;
+    let seg = {
+        let segs = lock_unpoisoned(&ctx.live.segments);
+        match segs.first() {
+            Some(seg) => seg.clone(),
+            None => {
+                return Err(SingleErr::Fatal(RunFailure::new(
+                    "unknown",
+                    "Missing segment state",
+                )))
+            }
+        }
+    };
+    let offset = {
+        let _guard = lock_unpoisoned(&seg.write_lock);
+        let cur = seg.cursor.load(Ordering::Acquire);
+        seg.cursor.store(cur + batch_len, Ordering::Release);
+        cur
+    };
+    let data = Bytes::copy_from_slice(pending);
+    pending.clear();
+    match write_chunk(ctx.file.clone(), data, offset).await {
+        Ok(()) => {
+            let _guard = lock_unpoisoned(&seg.write_lock);
+            seg.written.fetch_add(batch_len, Ordering::AcqRel);
+            let written_now = seg.written.load(Ordering::Acquire);
+            if known_total > 0 {
+                seg.end.store(known_total.max(written_now), Ordering::Release);
+            } else {
+                seg.end.store(written_now, Ordering::Release);
+            }
+            ctx.live.written.fetch_add(batch_len, Ordering::AcqRel);
+            Ok(())
+        }
+        Err(e) => {
+            {
+                let _guard = lock_unpoisoned(&seg.write_lock);
+                if seg.cursor.load(Ordering::Acquire) == offset + batch_len {
+                    seg.cursor.store(offset, Ordering::Release);
+                }
+            }
+            Err(SingleErr::Fatal(RunFailure::new(
+                "disk",
+                format!("Failed to write data to disk: {e}"),
+            )))
+        }
+    }
 }
 
 #[cfg(test)]

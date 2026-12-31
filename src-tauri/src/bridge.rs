@@ -19,10 +19,10 @@ use serde_json::{json, Value};
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
-use crate::manager::{DownloadManager, GrabbedInput};
-use crate::models::{
-    AddDownloadsRequest, DownloadSource, GrabbedSource, APP_VERSION, BRIDGE_FILE_NAME,
+use crate::manager::{
+    DownloadManager, GrabbedInput, PendingAddOutcome, PendingDownloadInput,
 };
+use crate::models::{GrabbedSource, APP_VERSION, BRIDGE_FILE_NAME};
 
 pub const BRIDGE_PATH: &str = "/v1/bridge";
 pub const HEALTH_PATH: &str = "/v1/health";
@@ -176,12 +176,14 @@ pub fn handle_bridge_request(
             let Some(url) = payload.clean_url() else {
                 return error_response(id, "invalid_url");
             };
-            if let Some(existing) = manager.active_download_by_url(&url) {
-                return ok_response(id, json!({ "download": existing, "duplicate": true }));
-            }
-            let request = AddDownloadsRequest {
-                urls: vec![url.clone()],
-                category: None,
+            // Browser downloads never start immediately: they become a pending
+            // confirmation shown in the app (see confirm://requested / popup).
+            let input = PendingDownloadInput {
+                url,
+                filename: payload.filename.clone(),
+                mime_type: payload.mime_type.clone(),
+                size: payload.clean_size(),
+                page_url: payload.page_url.clone(),
                 referrer: payload
                     .referrer
                     .clone()
@@ -189,21 +191,21 @@ pub fn handle_bridge_request(
                     .or_else(|| payload.page_url.clone().filter(|s| !s.trim().is_empty())),
                 cookies: payload.cookies.clone(),
                 user_agent: payload.user_agent.clone(),
-                start: Some(settings.browser_capture_auto_start),
-                source: Some(DownloadSource::Browser),
-                filename: payload.filename.clone(),
             };
-            match manager.add_downloads(request) {
-                Ok(items) => {
-                    if let Some(item) = items.into_iter().next() {
-                        ok_response(id, json!({ "download": item, "duplicate": false }))
-                    } else if let Some(existing) = manager.active_download_by_url(&url) {
-                        ok_response(id, json!({ "download": existing, "duplicate": true }))
-                    } else {
-                        error_response(id, "download_failed")
-                    }
+            match manager.add_pending_browser_download(input) {
+                PendingAddOutcome::ActiveDuplicate(item) => {
+                    // Existing queued/downloading/paused download: preserve the
+                    // original bridge response shape.
+                    ok_response(id, json!({ "download": item, "duplicate": true }))
                 }
-                Err(_) => error_response(id, "download_failed"),
+                PendingAddOutcome::PendingDuplicate(confirmation) => ok_response(
+                    id,
+                    json!({ "pending": true, "duplicate": true, "confirmation": confirmation }),
+                ),
+                PendingAddOutcome::Created(confirmation) => ok_response(
+                    id,
+                    json!({ "pending": true, "duplicate": false, "confirmation": confirmation }),
+                ),
             }
         }
         "suggest" => {
@@ -453,38 +455,101 @@ mod tests {
     }
 
     #[test]
-    fn download_creates_then_deduplicates() {
-        let (_dir, mgr) = test_manager();
+    fn download_creates_pending_confirmation_and_deduplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mgr = DownloadManager::new(dir.path(), EventBus::Test(log.clone())).unwrap();
+        let url = "https://example.com/files/report.pdf?x=1";
         let payload = json!({
-            "url": "https://example.com/files/report.pdf?x=1",
+            "url": url,
             "filename": "my:report.pdf",
             "referrer": "https://example.com/page",
             "cookies": "session=secret",
             "userAgent": "TestAgent/1.0",
             "pageUrl": "https://example.com/page"
         });
+
+        // First request → a pending confirmation, no download is created or started.
         let (_, first) =
             handle_bridge_request(&mgr, APP_VERSION, "download", &payload, &json!("a"));
         assert_eq!(first["ok"], true);
+        assert_eq!(first["id"], "a");
+        assert_eq!(first["data"]["pending"], true);
         assert_eq!(first["data"]["duplicate"], false);
-        let download = &first["data"]["download"];
-        assert_eq!(download["status"], "paused");
-        assert_eq!(download["source"], "browser");
-        assert_eq!(download["filename"], "my_report.pdf");
-        assert_eq!(download["category"], "documents");
-        assert_eq!(download["categoryLocked"], false);
-        assert_eq!(download["referrer"], "https://example.com/page");
-        // Hidden fields must never be returned.
-        assert!(download.get("cookies").is_none());
-        assert!(download.get("userAgent").is_none());
-        assert!(first["data"].get("cookies").is_none());
+        let confirmation = &first["data"]["confirmation"];
+        assert_eq!(confirmation["url"], url);
+        assert_eq!(confirmation["filename"], "my:report.pdf");
+        assert_eq!(confirmation["mimeType"], Value::Null);
+        assert_eq!(confirmation["size"], Value::Null);
+        assert_eq!(confirmation["host"], "example.com");
+        let pending_id = confirmation["id"].as_str().unwrap().to_string();
+        assert!(!pending_id.is_empty());
+        assert!(confirmation["createdAt"].as_u64().unwrap() > 0);
+        // Hidden fields must never be returned anywhere in the response.
+        for hidden in ["cookies", "userAgent", "referrer", "pageUrl"] {
+            assert!(confirmation.get(hidden).is_none(), "confirmation leaked {hidden}");
+            assert!(first["data"].get(hidden).is_none(), "data leaked {hidden}");
+            assert!(first.get(hidden).is_none(), "response leaked {hidden}");
+        }
+        assert!(first["data"].get("download").is_none());
+        assert!(mgr.list_downloads().is_empty(), "bridge download must not auto-start");
+        let listed = mgr.list_pending_confirmations();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, pending_id);
+        // Hidden headers are kept internally for the probe / confirm step.
+        let hidden = mgr.get_pending(&pending_id).unwrap();
+        assert_eq!(hidden.cookies.as_deref(), Some("session=secret"));
+        assert_eq!(hidden.user_agent.as_deref(), Some("TestAgent/1.0"));
+        assert_eq!(hidden.referrer.as_deref(), Some("https://example.com/page"));
+        assert_eq!(hidden.page_url.as_deref(), Some("https://example.com/page"));
+        // `confirm://requested` was emitted once with the PendingConfirmation payload.
+        let confirm_events = |log: &Arc<std::sync::Mutex<Vec<(String, String)>>>| -> Vec<Value> {
+            log.lock()
+                .unwrap()
+                .iter()
+                .filter(|(name, _)| name == "confirm://requested")
+                .map(|(_, payload)| serde_json::from_str(payload).unwrap())
+                .collect()
+        };
+        let events = confirm_events(&log);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["id"], pending_id);
+        assert_eq!(events[0]["host"], "example.com");
+        assert_eq!(events[0]["filename"], "my:report.pdf");
+        assert!(events[0].get("cookies").is_none());
 
+        // Same URL again while pending → duplicate pending, same confirmation, no new event.
         let (_, second) =
             handle_bridge_request(&mgr, APP_VERSION, "download", &payload, &json!("b"));
         assert_eq!(second["ok"], true);
+        assert_eq!(second["id"], "b");
+        assert_eq!(second["data"]["pending"], true);
         assert_eq!(second["data"]["duplicate"], true);
-        assert_eq!(second["data"]["download"]["id"], download["id"]);
+        assert_eq!(second["data"]["confirmation"]["id"], pending_id);
+        assert!(second["data"].get("download").is_none());
+        assert_eq!(mgr.list_pending_confirmations().len(), 1);
+        assert!(mgr.list_downloads().is_empty());
+        assert_eq!(confirm_events(&log).len(), 1);
+
+        // An active (queued/paused/downloading) download with the same URL keeps
+        // the original response shape: { download, duplicate: true }.
+        mgr.add_downloads(crate::models::AddDownloadsRequest {
+            urls: vec![url.to_string()],
+            start: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
+        let (_, third) =
+            handle_bridge_request(&mgr, APP_VERSION, "download", &payload, &json!("c"));
+        assert_eq!(third["ok"], true);
+        assert_eq!(third["id"], "c");
+        assert_eq!(third["data"]["duplicate"], true);
+        assert_eq!(third["data"]["download"]["status"], "paused");
+        assert!(third["data"].get("pending").is_none());
+        assert!(third["data"].get("confirmation").is_none());
         assert_eq!(mgr.list_downloads().len(), 1);
+        assert_eq!(mgr.list_pending_confirmations().len(), 1, "pending entry stays untouched");
+        assert_eq!(confirm_events(&log).len(), 1);
     }
 
     #[test]
@@ -590,7 +655,31 @@ mod tests {
             .unwrap();
         assert_eq!(resp.status().as_u16(), 400);
 
-        // Download via HTTP uses capture auto-start setting (false here).
+        // Download via HTTP never auto-starts: it becomes a pending confirmation.
+        let resp = client
+            .post(format!("{base}{BRIDGE_PATH}"))
+            .header("Authorization", format!("Bearer {}", handle.token))
+            .json(&json!({
+                "id": "dl-1",
+                "type": "download",
+                "payload": {"url": "https://example.com/a.bin", "filename": "a.bin"}
+            }))
+            .send()
+            .await
+            .unwrap();
+        let body: Value = resp.json().await.unwrap();
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["id"], "dl-1");
+        assert_eq!(body["data"]["pending"], true);
+        assert_eq!(body["data"]["duplicate"], false);
+        assert_eq!(body["data"]["confirmation"]["url"], "https://example.com/a.bin");
+        assert_eq!(body["data"]["confirmation"]["filename"], "a.bin");
+        assert_eq!(body["data"]["confirmation"]["host"], "example.com");
+        assert!(body["data"].get("download").is_none());
+        assert!(mgr.list_downloads().is_empty());
+        assert_eq!(mgr.list_pending_confirmations().len(), 1);
+
+        // A second identical request is a pending duplicate.
         let resp = client
             .post(format!("{base}{BRIDGE_PATH}"))
             .header("Authorization", format!("Bearer {}", handle.token))
@@ -600,9 +689,10 @@ mod tests {
             .unwrap();
         let body: Value = resp.json().await.unwrap();
         assert_eq!(body["ok"], true);
-        assert_eq!(body["id"], Value::Null);
-        assert_eq!(body["data"]["duplicate"], false);
-        assert_eq!(body["data"]["download"]["status"], "paused");
+        assert_eq!(body["data"]["pending"], true);
+        assert_eq!(body["data"]["duplicate"], true);
+        assert_eq!(body["data"]["confirmation"]["id"], mgr.list_pending_confirmations()[0].id);
+        assert_eq!(mgr.list_pending_confirmations().len(), 1);
 
         cleanup_bridge_file(dir.path());
         assert!(!dir.path().join("bridge.json").exists());

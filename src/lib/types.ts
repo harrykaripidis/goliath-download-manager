@@ -55,6 +55,8 @@ export interface Settings {
   autoCheckUpdates: boolean;
   updateManifestUrl: string;
   customRules: CategoryRule[];
+  /** Folders the user chose to remember per category from the download confirmation dialog. */
+  rememberedFolders: Partial<Record<Category, string>>;
 }
 
 export type SettingsPatch = Partial<Settings>;
@@ -99,6 +101,8 @@ export interface DownloadItem {
   progress: number;
   /** Per-download speed cap in kilobits/sec (same unit as globalSpeedLimitKbps); 0 = unlimited. */
   speedLimitKbps: number;
+  /** Optional user note (set from the download confirmation dialog); null when absent. */
+  note: string | null;
 }
 
 export type GrabbedLinkSource = "clipboard" | "browser" | "context-menu" | "manual";
@@ -192,6 +196,49 @@ export interface AddDownloadsRequest {
   filename?: string | null;
 }
 
+/** A browser-captured download waiting for the user to confirm it (SPEC 1.1.0). */
+export interface PendingConfirmation {
+  id: string;
+  url: string;
+  filename: string | null;
+  mimeType: string | null;
+  size: number | null;
+  host: string | null;
+  createdAt: number;
+}
+
+/** Probe-resolved details for a pending confirmation, shown in the "Download file" dialog. */
+export interface DownloadConfirmationDetails {
+  id: string;
+  url: string;
+  finalUrl: string;
+  filename: string;
+  mimeType: string | null;
+  size: number;
+  host: string | null;
+  resumable: boolean;
+  supportsRanges: boolean;
+  category: Category;
+  saveDir: string;
+  freeSpaceBytes: number;
+  source: DownloadSource;
+}
+
+export interface ConfirmDownloadRequest {
+  id: string;
+  category: Category;
+  saveDir: string;
+  ownFolder: boolean;
+  rememberFolder: boolean;
+  note: string | null;
+  start: boolean;
+}
+
+export interface CategorySaveDir {
+  saveDir: string;
+  freeSpaceBytes: number;
+}
+
 // ── UI-only types ───────────────────────────────────────────────────────────
 
 export type DownloadFilter = "all" | "active" | "completed" | Category;
@@ -263,9 +310,20 @@ export interface GoliathApi {
   checkForUpdate(): Promise<UpdateCheck>;
   downloadUpdate(): Promise<DownloadedUpdate>;
   applyUpdate(): Promise<void>;
+
+  // Download confirmation flow (browser-captured downloads)
+  listPendingConfirmations(): Promise<PendingConfirmation[]>;
+  prepareDownloadConfirmation(id: string): Promise<DownloadConfirmationDetails>;
+  confirmPendingDownload(request: ConfirmDownloadRequest): Promise<DownloadItem>;
+  cancelPendingDownload(id: string): Promise<void>;
+  getCategorySaveDir(category: Category): Promise<CategorySaveDir>;
+  getFreeSpace(path: string): Promise<number>;
+
   onDownloadsUpdated(cb: (items: DownloadItem[]) => void): Promise<UnlistenFn>;
   onGrabberUpdated(cb: (links: GrabbedLink[]) => void): Promise<UnlistenFn>;
   onUpdateProgress(cb: (progress: UpdateProgress) => void): Promise<UnlistenFn>;
   onUpdateAvailable(cb: (info: UpdateInfo) => void): Promise<UnlistenFn>;
   onNewDownload(cb: () => void): Promise<UnlistenFn>;
+  onConfirmRequested(cb: (pending: PendingConfirmation) => void): Promise<UnlistenFn>;
+  onSettingsUpdated(cb: (settings: Settings) => void): Promise<UnlistenFn>;
 }

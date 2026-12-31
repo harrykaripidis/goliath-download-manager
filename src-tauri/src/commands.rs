@@ -11,9 +11,10 @@ use crate::clipboard;
 use crate::integration;
 use crate::manager::DownloadManager;
 use crate::models::{
-    AddDownloadsRequest, AppInfo, Category, DownloadItem, DownloadedUpdate, GrabbedLink,
-    IntegrationStatus, Settings, SettingsPatch, UpdateCheck, APP_VERSION, DEFAULT_UPDATE_MANIFEST_URL,
-    REPO_URL,
+    AddDownloadsRequest, AppInfo, Category, CategorySaveDir, ConfirmDownloadRequest,
+    DownloadConfirmationDetails, DownloadItem, DownloadedUpdate, GrabbedLink, IntegrationStatus,
+    PendingConfirmation, Settings, SettingsPatch, UpdateCheck, APP_VERSION,
+    DEFAULT_UPDATE_MANIFEST_URL, REPO_URL,
 };
 use crate::updater::Updater;
 
@@ -172,6 +173,60 @@ pub async fn set_download_speed_limit(
     speed_limit_kbps: u64,
 ) -> Result<DownloadItem, String> {
     state.manager.set_download_speed_limit(&id, speed_limit_kbps)
+}
+
+// ---------------------------------------------------------------------------
+// Browser download confirmations
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn list_pending_confirmations(
+    state: State<'_, AppState>,
+) -> Result<Vec<PendingConfirmation>, String> {
+    Ok(state.manager.list_pending_confirmations())
+}
+
+#[tauri::command]
+pub async fn prepare_download_confirmation(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<DownloadConfirmationDetails, String> {
+    state.manager.prepare_download_confirmation(&id).await
+}
+
+#[tauri::command]
+pub async fn get_category_save_dir(
+    state: State<'_, AppState>,
+    category: Category,
+) -> Result<CategorySaveDir, String> {
+    Ok(state.manager.category_save_dir(category))
+}
+
+#[tauri::command]
+pub async fn get_free_space(path: String) -> Result<u64, String> {
+    let trimmed = path.trim().to_string();
+    if trimmed.is_empty() {
+        return Ok(0);
+    }
+    let freed = tokio::task::spawn_blocking(move || {
+        crate::manager::free_space_for_path(std::path::Path::new(&trimmed))
+    })
+    .await
+    .unwrap_or(0);
+    Ok(freed)
+}
+
+#[tauri::command]
+pub async fn confirm_pending_download(
+    state: State<'_, AppState>,
+    request: ConfirmDownloadRequest,
+) -> Result<DownloadItem, String> {
+    state.manager.confirm_pending_download(request)
+}
+
+#[tauri::command]
+pub async fn cancel_pending_download(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.manager.cancel_pending_download(&id)
 }
 
 // ---------------------------------------------------------------------------

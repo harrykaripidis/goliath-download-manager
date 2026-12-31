@@ -1,8 +1,8 @@
 [package]
 name = "goliath-download-manager"
-version = "1.0.0"
+version = "1.1.0"
 description = "Goliath Download Manager — a fast, modern multi-threaded download manager"
-authors = ["Harry Karipidis"]
+authors = ["Harris Karipidis"]
 license = "MIT"
 repository = "https://github.com/harrykaripidis/goliath-download-manager"
 edition = "2021"
@@ -43,6 +43,7 @@ regex = "1"
 url = "2"
 percent-encoding = "2"
 hex = "0.4"
+fs2 = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

@@ -15,6 +15,7 @@ describe("errorKeyFor", () => {
     expect(errorKeyFor("network")).toBe("errors.network");
     expect(errorKeyFor("timeout")).toBe("errors.timeout");
     expect(errorKeyFor("disk")).toBe("errors.disk");
+    expect(errorKeyFor("insufficient_space")).toBe("errors.insufficient_space");
     expect(errorKeyFor("server_changed")).toBe("errors.server_changed");
     expect(errorKeyFor("interrupted")).toBe("errors.interrupted");
     expect(errorKeyFor("probe_failed")).toBe("errors.probe_failed");
@@ -28,6 +29,7 @@ describe("errorKeyFor", () => {
     expect(errorKeyFor("checksum_mismatch")).toBe("errors.checksum_mismatch");
     expect(errorKeyFor("update_check_failed: connection refused")).toBe("errors.update_check_failed");
     expect(errorKeyFor("update_manifest_invalid: missing assets")).toBe("errors.update_manifest_invalid");
+    expect(errorKeyFor("insufficient_space: only 1.2 GB free")).toBe("errors.insufficient_space");
     expect(errorKeyFor("http_500")).toBe("errors.http_5xx");
   });
 
@@ -57,6 +59,21 @@ describe("localizeError", () => {
 describe("localizeDownloadError", () => {
   it("prefers the localized error code over raw detail", () => {
     expect(localizeDownloadError("network", "connection reset", tEn)).toBe(translate("en", "errors.network"));
+  });
+
+  it("localizes insufficient_space with the friendly summary, keeping the raw detail available separately", () => {
+    const detail =
+      "Not enough free space for 'movie.mkv': need 4.2 GB, only 1.1 GB available on C: in C:\\Users\\demo\\Downloads";
+    expect(localizeDownloadError("insufficient_space", detail, tEn)).toBe(
+      "Not enough free space on the destination drive. Change the download folder in Settings or free up space, then retry.",
+    );
+    expect(localizeDownloadError("insufficient_space", detail, tEl)).toBe(
+      translate("el", "errors.insufficient_space"),
+    );
+    // The generic localizer maps the bare code too (e.g. thrown command errors).
+    expect(localizeError("insufficient_space", tEn)).toBe(translate("en", "errors.insufficient_space"));
+    // Without a known code the backend detail is still shown verbatim.
+    expect(localizeDownloadError(null, detail, tEn)).toBe(detail);
   });
 
   it("uses detail when the code is unknown and generic when both are empty", () => {

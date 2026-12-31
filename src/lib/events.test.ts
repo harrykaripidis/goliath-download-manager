@@ -49,6 +49,8 @@ describe("TypedEmitter", () => {
       updateProgress: "update://progress",
       updateAvailable: "update://available",
       newDownload: "ui://new-download",
+      confirmRequested: "confirm://requested",
+      settingsUpdated: "settings://updated",
     });
   });
 });

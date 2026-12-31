@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { CircleAlert, RefreshCw } from "lucide-react";
+import { CircleAlert, RefreshCw, Trash2 } from "lucide-react";
 import { I18nProvider, translate, useI18n } from "./i18n";
 import { api, isTauri } from "./lib/api";
 import { copyToClipboard } from "./lib/clipboard";
@@ -12,20 +12,25 @@ import type {
   AppView,
   BrowserId,
   Category,
+  ConfirmDownloadRequest,
   CopyKind,
   DownloadCommand,
   DownloadItem,
   GrabbedLink,
   IntegrationStatus,
   Language,
+  PendingConfirmation,
   Settings,
   SettingsPatch,
   UnlistenFn,
 } from "./lib/types";
 import { BrandMark } from "./components/Brand";
 import { AddDownloadModal } from "./components/AddDownloadModal";
+import { ConfirmDialog } from "./components/ConfirmDialog";
 import { DetailPanel } from "./components/DetailPanel";
+import { DownloadConfirmModal } from "./components/DownloadConfirmModal";
 import { Sidebar } from "./components/Sidebar";
+import { StatusDock } from "./components/StatusDock";
 import { Titlebar } from "./components/Titlebar";
 import { ToastProvider, useToast } from "./components/Toast";
 import { AboutView, type UpdateUiState } from "./views/AboutView";
@@ -86,8 +91,13 @@ function AppShell({ lang, setLang }: { lang: Language; setLang: (lang: Language)
   const [view, setView] = useState<AppView>({ kind: "downloads", filter: "all" });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<DownloadItem | null>(null);
+  const [removeDeleteFile, setRemoveDeleteFile] = useState(false);
+  const [removeBusy, setRemoveBusy] = useState(false);
   const [addNonce, setAddNonce] = useState(0);
   const [update, setUpdate] = useState<UpdateUiState>(INITIAL_UPDATE_STATE);
+  const [pendingConfirmations, setPendingConfirmations] = useState<PendingConfirmation[]>([]);
+  const [downloadDirFreeSpace, setDownloadDirFreeSpace] = useState<number | null>(null);
 
   const searchRef = useRef<HTMLInputElement>(null);
   const mainScrollRef = useRef<HTMLDivElement>(null);
@@ -193,6 +203,9 @@ function AppShell({ lang, setLang }: { lang: Language; setLang: (lang: Language)
           ? { ...previous.categoryFolders, ...patch.categoryFolders }
           : previous.categoryFolders,
         customRules: patch.customRules ? patch.customRules : previous.customRules,
+        rememberedFolders: patch.rememberedFolders
+          ? { ...patch.rememberedFolders }
+          : previous.rememberedFolders,
       };
       settingsRef.current = optimistic;
       setSettings(optimistic);
@@ -270,10 +283,10 @@ function AppShell({ lang, setLang }: { lang: Language; setLang: (lang: Language)
             replaceItem(await api.startDownload(item.id));
             break;
           case "remove": {
-            await api.removeDownload(item.id, false);
-            setDownloads((prev) => prev.filter((d) => d.id !== item.id));
-            if (selectedRef.current === item.id) setSelectedId(null);
-            toastRef.current.info(tt("detail.removed", { filename: item.filename }));
+            // Ask for confirmation from the list/row action too, with the
+            // "also delete file from disk" tick box for completed downloads.
+            setRemoveDeleteFile(false);
+            setRemoveTarget(item);
             break;
           }
           case "openFile":
@@ -343,6 +356,20 @@ function AppShell({ lang, setLang }: { lang: Language; setLang: (lang: Language)
     [reportError],
   );
 
+  const handleConfirmRowRemove = useCallback(async () => {
+    const target = removeTarget;
+    if (!target) return;
+    setRemoveBusy(true);
+    try {
+      await handleRemoveDownload(target, target.status === "completed" ? removeDeleteFile : true);
+      setRemoveTarget(null);
+    } catch {
+      setRemoveTarget(null);
+    } finally {
+      setRemoveBusy(false);
+    }
+  }, [removeTarget, removeDeleteFile, handleRemoveDownload]);
+
   const handlePauseAll = useCallback(async () => {
     try {
       await api.pauseAll();
@@ -369,6 +396,48 @@ function AppShell({ lang, setLang }: { lang: Language; setLang: (lang: Language)
       reportError(err);
     }
   }, [reportError]);
+
+  // ── Download confirmation flow (browser captures) ─────────────────────────
+  const handlePrepareConfirmation = useCallback(
+    (id: string) => api.prepareDownloadConfirmation(id),
+    [],
+  );
+
+  const handleConfirmPending = useCallback(async (request: ConfirmDownloadRequest) => {
+    // Errors propagate to the dialog so it can show them inline and stay open.
+    const item = await api.confirmPendingDownload(request);
+    setPendingConfirmations((prev) => prev.filter((p) => p.id !== request.id));
+    setDownloads((prev) => {
+      const exists = prev.some((d) => d.id === item.id);
+      const next = exists ? prev.map((d) => (d.id === item.id ? item : d)) : [item, ...prev];
+      return next.sort((a, b) => b.createdAt - a.createdAt);
+    });
+    const tt = tRef.current;
+    if (request.start) {
+      toastRef.current.success(tt("confirmDownload.addedStarted", { filename: item.filename }));
+      setView((v) => (v.kind === "downloads" ? v : { kind: "downloads", filter: "all" }));
+      setSelectedId(item.id);
+    } else {
+      toastRef.current.info(tt("confirmDownload.addedPaused", { filename: item.filename }));
+    }
+    return item;
+  }, []);
+
+  const handleCancelPending = useCallback(
+    async (id: string) => {
+      try {
+        await api.cancelPendingDownload(id);
+      } catch (err) {
+        reportError(err);
+      }
+      setPendingConfirmations((prev) => prev.filter((p) => p.id !== id));
+    },
+    [reportError],
+  );
+
+  const handleGetCategorySaveDir = useCallback((category: Category) => api.getCategorySaveDir(category), []);
+  const handleGetFreeSpace = useCallback((path: string) => api.getFreeSpace(path), []);
+  const handlePickConfirmFolder = useCallback((defaultPath?: string) => api.pickFolder(defaultPath), []);
 
   // ── Add downloads ────────────────────────────────────────────────────────
   const handleAddDownloads = useCallback(async (request: AddDownloadsRequest) => {
@@ -574,9 +643,33 @@ function AppShell({ lang, setLang }: { lang: Language; setLang: (lang: Language)
             }
           }),
           api.onNewDownload(() => openAddRef.current()),
+          api.onConfirmRequested((pending) => {
+            setPendingConfirmations((prev) => {
+              if (prev.some((p) => p.id === pending.id)) return prev;
+              return [...prev, pending].sort((a, b) => a.createdAt - b.createdAt);
+            });
+          }),
+          api.onSettingsUpdated((updated) => {
+            settingsRef.current = updated;
+            setSettings(updated);
+            if (updated.language !== langRef.current) setLang(updated.language);
+          }),
         ]);
-        if (cancelled) subs.forEach((u) => u());
-        else unlisteners.push(...subs);
+        if (cancelled) {
+          subs.forEach((u) => u());
+          return;
+        }
+        unlisteners.push(...subs);
+
+        // Catch pending browser captures that arrived before the UI was ready.
+        const pendingList = await api.listPendingConfirmations().catch(() => []);
+        if (!cancelled && pendingList.length > 0) {
+          setPendingConfirmations((prev) => {
+            const seen = new Set(prev.map((p) => p.id));
+            const merged = [...prev, ...pendingList.filter((p) => !seen.has(p.id))];
+            return merged.sort((a, b) => a.createdAt - b.createdAt);
+          });
+        }
       } catch (err) {
         console.error("[goliath] initial load failed", err);
         if (!cancelled) {
@@ -626,6 +719,24 @@ function AppShell({ lang, setLang }: { lang: Language; setLang: (lang: Language)
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, autoCheckEnabled, checkForUpdate]);
+
+  // Free space on the configured download drive, shown in the bottom status dock.
+  const downloadDir = settings?.downloadDir ?? "";
+  useEffect(() => {
+    if (loading || !downloadDir) return;
+    let cancelled = false;
+    api
+      .getFreeSpace(downloadDir)
+      .then((bytes) => {
+        if (!cancelled) setDownloadDirFreeSpace(bytes);
+      })
+      .catch(() => {
+        if (!cancelled) setDownloadDirFreeSpace(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [loading, downloadDir]);
 
   // Close the detail panel when its download disappears.
   useEffect(() => {
@@ -692,6 +803,7 @@ function AppShell({ lang, setLang }: { lang: Language; setLang: (lang: Language)
   );
 
   const hasUpdate = Boolean(update.available);
+  const currentPending = pendingConfirmations.length > 0 ? pendingConfirmations[0] : null;
 
   if (loading) return <Splash message={t("app.loading")} />;
 
@@ -736,6 +848,7 @@ function AppShell({ lang, setLang }: { lang: Language; setLang: (lang: Language)
         />
 
         <main className="main">
+          <div className="main-workspace">
           <div className="main-content" ref={mainScrollRef}>
             <motion.div
               key={view.kind}
@@ -828,6 +941,12 @@ function AppShell({ lang, setLang }: { lang: Language; setLang: (lang: Language)
               />
             ) : null}
           </AnimatePresence>
+          </div>
+          <StatusDock
+            downloads={downloads}
+            globalLimitKbps={settings.globalSpeedLimitKbps}
+            freeSpaceBytes={downloadDirFreeSpace}
+          />
         </main>
       </div>
 
@@ -838,6 +957,67 @@ function AppShell({ lang, setLang }: { lang: Language; setLang: (lang: Language)
             onClose={() => setAddOpen(false)}
             addDownloads={handleAddDownloads}
             onCreated={handleDownloadsCreated}
+          />
+        ) : null}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {removeTarget ? (
+          <ConfirmDialog
+            key="remove-confirm"
+            title={t("detail.removeTitle")}
+            body={
+              removeTarget.status === "completed"
+                ? t("detail.removeBodyCompleted", { filename: removeTarget.filename })
+                : t("detail.removeBody", { filename: removeTarget.filename })
+            }
+            confirmLabel={t("detail.removeConfirm")}
+            cancelLabel={t("common.cancel")}
+            tone="danger"
+            icon={Trash2}
+            busy={removeBusy}
+            onCancel={() => {
+              if (!removeBusy) {
+                setRemoveTarget(null);
+                setRemoveDeleteFile(false);
+              }
+            }}
+            onConfirm={() => void handleConfirmRowRemove()}
+          >
+            {removeTarget.status === "completed" ? (
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={removeDeleteFile}
+                  onChange={(e) => setRemoveDeleteFile(e.target.checked)}
+                />
+                <span>{t("detail.deleteFile")}</span>
+              </label>
+            ) : (
+              <>
+                <label className="check-row">
+                  <input type="checkbox" checked disabled readOnly />
+                  <span>{t("detail.deleteFile")}</span>
+                </label>
+                <p className="confirm-hint">{t("detail.deleteFileDisabledHint")}</p>
+              </>
+            )}
+          </ConfirmDialog>
+        ) : null}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {currentPending ? (
+          <DownloadConfirmModal
+            key={currentPending.id}
+            pending={currentPending}
+            prepare={handlePrepareConfirmation}
+            confirm={handleConfirmPending}
+            cancel={handleCancelPending}
+            getCategorySaveDir={handleGetCategorySaveDir}
+            getFreeSpace={handleGetFreeSpace}
+            pickFolder={handlePickConfirmFolder}
+            onCopy={handleCopy}
           />
         ) : null}
       </AnimatePresence>

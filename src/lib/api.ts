@@ -13,11 +13,15 @@ import type {
   AppInfo,
   BrowserId,
   Category,
+  CategorySaveDir,
+  ConfirmDownloadRequest,
+  DownloadConfirmationDetails,
   DownloadItem,
   DownloadedUpdate,
   GoliathApi,
   GrabbedLink,
   IntegrationStatus,
+  PendingConfirmation,
   Settings,
   SettingsPatch,
   UnlistenFn,
@@ -93,11 +97,23 @@ const tauriBackend: GoliathApi = {
   downloadUpdate: () => invoke<DownloadedUpdate>("download_update"),
   applyUpdate: () => invoke<void>("apply_update"),
 
+  listPendingConfirmations: () => invoke<PendingConfirmation[]>("list_pending_confirmations"),
+  prepareDownloadConfirmation: (id: string) =>
+    invoke<DownloadConfirmationDetails>("prepare_download_confirmation", { id }),
+  confirmPendingDownload: (request: ConfirmDownloadRequest) =>
+    invoke<DownloadItem>("confirm_pending_download", { request }),
+  cancelPendingDownload: (id: string) => invoke<void>("cancel_pending_download", { id }),
+  getCategorySaveDir: (category: Category) =>
+    invoke<CategorySaveDir>("get_category_save_dir", { category }),
+  getFreeSpace: (path: string) => invoke<number>("get_free_space", { path }),
+
   onDownloadsUpdated: (cb) => listenEvent<DownloadItem[]>(EVENTS.downloadsUpdated, cb),
   onGrabberUpdated: (cb) => listenEvent<GrabbedLink[]>(EVENTS.grabberUpdated, cb),
   onUpdateProgress: (cb) => listenEvent<UpdateProgress>(EVENTS.updateProgress, cb),
   onUpdateAvailable: (cb) => listenEvent<UpdateInfo>(EVENTS.updateAvailable, cb),
   onNewDownload: (cb) => listenEvent<null>(EVENTS.newDownload, () => cb()),
+  onConfirmRequested: (cb) => listenEvent<PendingConfirmation>(EVENTS.confirmRequested, cb),
+  onSettingsUpdated: (cb) => listenEvent<Settings>(EVENTS.settingsUpdated, cb),
 };
 
 /** The active backend for the current environment. */

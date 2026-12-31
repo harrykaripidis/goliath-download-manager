@@ -10,10 +10,13 @@ use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-use crate::manager::{DownloadManager, EventBus, EVENT_DOWNLOADS, EVENT_GRABBER};
+use crate::manager::{
+    DownloadManager, EventBus, PendingAddOutcome, PendingDownloadInput, EVENT_CONFIRM_REQUESTED,
+    EVENT_DOWNLOADS, EVENT_GRABBER, EVENT_SETTINGS_UPDATED,
+};
 use crate::models::{
-    AddDownloadsRequest, Category, CategoryRule, DownloadItem, DownloadStatus, SettingsPatch,
-    MAX_SPEED_LIMIT_KBPS,
+    AddDownloadsRequest, Category, CategoryRule, ConfirmDownloadRequest, DownloadItem,
+    DownloadSource, DownloadStatus, PendingConfirmation, SettingsPatch, MAX_SPEED_LIMIT_KBPS,
 };
 
 // ---------------------------------------------------------------------------
@@ -1445,6 +1448,971 @@ async fn single_stream_runner_initializes_and_updates_per_download_limiter() {
 }
 
 // ---------------------------------------------------------------------------
+// Tests: disk-space preflight & error classification
+// ---------------------------------------------------------------------------
+
+#[test]
+fn formats_sizes_like_the_frontend() {
+    use crate::manager::format_bytes;
+    assert_eq!(format_bytes(0), "0 B");
+    assert_eq!(format_bytes(1), "1 B");
+    assert_eq!(format_bytes(999), "999 B");
+    assert_eq!(format_bytes(1023), "1023 B");
+    assert_eq!(format_bytes(1024), "1 KB");
+    assert_eq!(format_bytes(1536), "1.5 KB");
+    assert_eq!(format_bytes(1500), "1.46 KB");
+    assert_eq!(format_bytes(1_048_576), "1 MB");
+    assert_eq!(format_bytes(816 * 1024 * 1024), "816 MB");
+    assert_eq!(format_bytes(54_656_099_261), "50.9 GB");
+    assert_eq!(format_bytes(9_019_431_322), "8.4 GB");
+    assert_eq!(format_bytes(10 * 1024 * 1024 * 1024), "10 GB");
+    assert_eq!(format_bytes(100 * 1024 * 1024 * 1024), "100 GB");
+    assert_eq!(format_bytes(1024u64.pow(4)), "1 TB");
+    assert_eq!(format_bytes(1024u64.pow(5)), "1 PB");
+    assert_eq!(format_bytes(u64::MAX), "16384 PB");
+}
+
+#[test]
+fn free_space_preflight_decision_and_message() {
+    use crate::manager::check_space_needed;
+
+    // Enough space (including an exact fit) → no message.
+    assert!(check_space_needed(0, 0, "a.zip", r"C:\DL", "C:").is_none());
+    assert!(check_space_needed(1000, 1000, "a.zip", r"C:\DL", "C:").is_none());
+    assert!(check_space_needed(999, 1000, "a.zip", r"C:\DL", "C:").is_none());
+    assert!(check_space_needed(0, 1, "a.zip", r"C:\DL", "C:").is_none());
+
+    // The reported regression scenario: 50.9 GB file, 8.4 GB free on C:.
+    let message = check_space_needed(
+        54_656_099_261,
+        9_019_431_322,
+        "name.zip",
+        r"C:\Users\User\Downloads\Compressed",
+        "C:",
+    )
+    .expect("insufficient space must produce a detail message");
+    assert_eq!(
+        message,
+        r#"Not enough free space to save "name.zip" (needs 50.9 GB, but only 8.4 GB is free on C:). Folder: C:\Users\User\Downloads\Compressed. Change the download folder in Settings or free up space, then retry."#
+    );
+
+    // Zero free space formats as "0 B".
+    let zero = check_space_needed(1024, 0, "a.bin", r"D:\Dl", "D:").unwrap();
+    assert_eq!(
+        zero,
+        r#"Not enough free space to save "a.bin" (needs 1 KB, but only 0 B is free on D:). Folder: D:\Dl. Change the download folder in Settings or free up space, then retry."#
+    );
+}
+
+#[test]
+fn drive_root_labels() {
+    use crate::manager::drive_root_label;
+    #[cfg(windows)]
+    {
+        assert_eq!(drive_root_label(Path::new(r"C:\Users\User\Downloads\Compressed")), "C:");
+        assert_eq!(drive_root_label(Path::new(r"d:\data\file.bin")), "D:");
+        assert_eq!(
+            drive_root_label(Path::new(r"\\server\share\dir\file.bin")),
+            r"\\server\share"
+        );
+    }
+    #[cfg(not(windows))]
+    {
+        assert_eq!(drive_root_label(Path::new("/home/user/Downloads")), "/");
+    }
+}
+
+#[test]
+fn classifies_storage_full_errors_and_enospc_messages() {
+    use crate::manager::{is_out_of_space_message, is_storage_full_error};
+
+    #[cfg(windows)]
+    {
+        // Windows ERROR_DISK_FULL (112) / ERROR_HANDLE_DISK_FULL (39).
+        assert!(is_storage_full_error(&std::io::Error::from_raw_os_error(112)));
+        assert!(is_storage_full_error(&std::io::Error::from_raw_os_error(39)));
+        // Access denied (5) is an ordinary disk error.
+        assert!(!is_storage_full_error(&std::io::Error::from_raw_os_error(5)));
+    }
+    #[cfg(unix)]
+    {
+        // Unix ENOSPC (28).
+        assert!(is_storage_full_error(&std::io::Error::from_raw_os_error(28)));
+        assert!(!is_storage_full_error(&std::io::Error::from_raw_os_error(13)));
+    }
+
+    // Wording-based classification works on every platform (and for wrapped OS errors).
+    for text in [
+        "There is not enough space on the disk. (os error 112)",
+        "No space left on device (os error 28)",
+        "storage full",
+        "Disk full while writing",
+    ] {
+        let err = std::io::Error::new(std::io::ErrorKind::Other, text);
+        assert!(is_storage_full_error(&err), "should be storage-full: {text}");
+    }
+    let denied = std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        "Access is denied. (os error 5)",
+    );
+    assert!(!is_storage_full_error(&denied));
+
+    assert!(is_out_of_space_message(
+        "Failed to write data to disk: There is not enough space on the disk. (os error 112)"
+    ));
+    assert!(is_out_of_space_message(
+        "Failed to write data to disk: No space left on device (os error 28)"
+    ));
+    assert!(is_out_of_space_message("STORAGE FULL"));
+    assert!(is_out_of_space_message("not enough space"));
+    assert!(!is_out_of_space_message(
+        "Failed to write data to disk: Access is denied. (os error 5)"
+    ));
+    assert!(!is_out_of_space_message(""));
+}
+
+#[test]
+fn create_partial_file_preflight_fails_without_touching_partial() {
+    use crate::manager::{create_partial_file, drive_root_label};
+
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Downloads").join("Compressed");
+    let path = folder.join("name.zip.goliath.part");
+
+    // No existing partial: an impossible size is rejected before any file is created.
+    let failure = create_partial_file(&path, Some(u64::MAX), "name.zip").unwrap_err();
+    assert_eq!(failure.code, "insufficient_space");
+    assert!(failure.message.contains("\"name.zip\""), "message: {}", failure.message);
+    assert!(failure.message.contains("needs 16384 PB"), "message: {}", failure.message);
+    assert!(failure.message.contains("is free on"), "message: {}", failure.message);
+    assert!(
+        failure.message.contains(&format!("Folder: {}.", folder.display())),
+        "message: {}",
+        failure.message
+    );
+    assert!(failure
+        .message
+        .ends_with("Change the download folder in Settings or free up space, then retry."));
+    assert!(!path.exists(), "preflight failure must not create the partial file");
+
+    // Existing partial: counts as reclaimable space, and stays untouched on failure.
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(&path, b"existing partial bytes").unwrap();
+    let failure = create_partial_file(&path, Some(u64::MAX), "name.zip").unwrap_err();
+    assert_eq!(failure.code, "insufficient_space");
+    let root = drive_root_label(&folder);
+    assert!(
+        failure.message.contains(&format!("is free on {root}).")),
+        "message should name the drive root {root}: {}",
+        failure.message
+    );
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        b"existing partial bytes",
+        "preflight failure must not modify an existing partial file"
+    );
+
+    // Normal creation still works and reuses/truncates an existing partial.
+    let small = folder.join("small.bin.goliath.part");
+    let file = create_partial_file(&small, Some(4096), "small.bin").unwrap();
+    assert_eq!(file.metadata().unwrap().len(), 4096);
+    drop(file);
+    let file = create_partial_file(&small, Some(2048), "small.bin").unwrap();
+    assert_eq!(file.metadata().unwrap().len(), 2048);
+    drop(file);
+    // Single-stream (no preallocation) creates an empty file.
+    let empty = folder.join("stream.bin.goliath.part");
+    std::fs::write(&empty, b"stale").unwrap();
+    let file = create_partial_file(&empty, None, "stream.bin").unwrap();
+    assert_eq!(file.metadata().unwrap().len(), 0);
+}
+
+#[test]
+fn resume_preflight_rejects_growth_and_leaves_partial_untouched() {
+    use crate::manager::open_partial_resume;
+
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("dl");
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("big.zip.goliath.part");
+    std::fs::write(&path, b"partial-bytes").unwrap();
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), 13);
+
+    // Growing to an impossible size is rejected before set_len; file untouched.
+    let failure = open_partial_resume(&path, u64::MAX, "big.zip").unwrap_err();
+    assert_eq!(failure.code, "insufficient_space");
+    assert!(failure.message.contains("\"big.zip\""), "message: {}", failure.message);
+    assert!(failure.message.contains("needs 16384 PB"), "message: {}", failure.message);
+    assert!(
+        failure.message.contains(&format!("Folder: {}.", folder.display())),
+        "message: {}",
+        failure.message
+    );
+    assert!(failure
+        .message
+        .ends_with("Change the download folder in Settings or free up space, then retry."));
+    assert_eq!(std::fs::read(&path).unwrap(), b"partial-bytes");
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), 13);
+
+    // No growth needed: opens fine.
+    {
+        let file = open_partial_resume(&path, 13, "big.zip").unwrap();
+        assert_eq!(file.metadata().unwrap().len(), 13);
+    }
+    // Shrinking does not need free space and is allowed.
+    {
+        let file = open_partial_resume(&path, 4, "big.zip").unwrap();
+        assert_eq!(file.metadata().unwrap().len(), 4);
+    }
+    // Missing partial → "disk" failure with path + OS detail.
+    let missing = folder.join("missing.part");
+    let failure = open_partial_resume(&missing, 10, "x.zip").unwrap_err();
+    assert_eq!(failure.code, "disk");
+    assert!(failure.message.contains("missing.part"), "message: {}", failure.message);
+    assert!(
+        failure.message.contains("Failed to open the partial file"),
+        "message: {}",
+        failure.message
+    );
+    assert!(!missing.exists());
+}
+
+#[test]
+fn engine_disk_failures_are_classified_and_reclassified() {
+    use crate::engine::RunFailure;
+    use crate::manager::reclassify_disk_failure;
+
+    let env = TestEnv::new(); // no runtime: the queued download never starts
+    let item = add_one(&env.manager, "https://example.invalid/big-file.zip");
+    let expected_folder = env.downloads.join("Compressed").display().to_string();
+
+    // Generic disk failures stay "disk" with their detail intact.
+    let generic =
+        RunFailure::new("disk", "Failed to write data to disk: Access is denied. (os error 5)");
+    let result = reclassify_disk_failure(&env.manager, &item.id, generic.clone());
+    assert_eq!(result.code, "disk");
+    assert_eq!(result.message, generic.message);
+
+    // Non-disk codes are never touched, even if the text mentions space.
+    let network = RunFailure::new("network", "not enough space");
+    let result = reclassify_disk_failure(&env.manager, &item.id, network);
+    assert_eq!(result.code, "network");
+
+    // ENOSPC-style disk failures become "insufficient_space" with context.
+    for raw in [
+        "Failed to write data to disk: There is not enough space on the disk. (os error 112)",
+        "Failed to write data to disk: No space left on device (os error 28)",
+        "Failed to write data to disk: storage full",
+    ] {
+        let result =
+            reclassify_disk_failure(&env.manager, &item.id, RunFailure::new("disk", raw));
+        assert_eq!(result.code, "insufficient_space", "raw: {raw}");
+        assert!(result.message.starts_with("Not enough free space"), "msg: {}", result.message);
+        assert!(result.message.contains("\"big-file.zip\""), "msg: {}", result.message);
+        assert!(
+            result.message.contains(&format!("Folder: {expected_folder}.")),
+            "msg: {}",
+            result.message
+        );
+        assert!(
+            result
+                .message
+                .contains("Change the download folder in Settings or free up space, then retry."),
+            "msg: {}",
+            result.message
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn retry_after_failure_before_start_uses_new_download_folder() {
+    let env = TestEnv::new();
+    env.settings(SettingsPatch {
+        connections_per_download: Some(1),
+        min_segment_size_mb: Some(0.25),
+        ..Default::default()
+    });
+    env.manager.start();
+
+    let data = pattern_data(96 * 1024, 31);
+    let mut st = MockState::new(data.clone());
+    // First request (the probe) gets HTTP 503 → failure before any bytes are written.
+    st.fail_first_requests = 1;
+    let server = MockServer::start(st).await;
+
+    let created = add_one(&env.manager, &server.url("/report.dat"));
+    assert_eq!(created.category, Category::Other);
+    let failed = wait_for_status(&env.manager, &created.id, DownloadStatus::Failed, 10_000).await;
+    assert_eq!(failed.error_code.as_deref(), Some("http_5xx"));
+    assert_eq!(failed.downloaded, 0);
+    let old_save = PathBuf::from(&failed.save_path);
+    let old_temp = PathBuf::from(&failed.temp_path);
+    assert!(old_save.starts_with(env.downloads.join("Other")));
+    assert!(!old_save.exists());
+    assert!(!old_temp.exists());
+    assert!(failed.segments.iter().all(|s| s.downloaded == 0));
+
+    // User changes the download folder to a second directory (another drive in real life).
+    let new_downloads = env._dir.path().join("downloads_new");
+    std::fs::create_dir_all(&new_downloads).unwrap();
+    env.settings(SettingsPatch {
+        download_dir: Some(new_downloads.to_string_lossy().into_owned()),
+        ..Default::default()
+    });
+    // Until a retry starts, the failed row still reports its previous path.
+    assert_eq!(get_item(&env.manager, &created.id).save_path, old_save.to_string_lossy());
+
+    // Server recovers; retry with 0 downloaded bytes must recompute paths in the new folder.
+    server.state.lock().unwrap().fail_first_requests = 0;
+    let retried = env.manager.retry_download(&created.id).unwrap();
+    assert_eq!(retried.status, DownloadStatus::Queued);
+
+    let done = wait_for_status(&env.manager, &created.id, DownloadStatus::Completed, 15_000).await;
+    let expected_save = new_downloads.join("Other").join("report.dat");
+    let expected_temp = PathBuf::from(format!("{}.goliath.part", expected_save.display()));
+    assert_eq!(PathBuf::from(&done.save_path), expected_save);
+    assert_eq!(PathBuf::from(&done.temp_path), expected_temp);
+    assert!(
+        !Path::new(&done.save_path).starts_with(&env.downloads),
+        "file must not land in the old folder: {}",
+        done.save_path
+    );
+    assert_eq!(std::fs::read(&expected_save).unwrap(), data);
+    assert_eq!(done.downloaded, data.len() as u64);
+    assert!(!expected_temp.exists());
+    assert!(!old_save.exists());
+    assert!(!old_temp.exists());
+    assert!(!env.downloads.join("Other").join("report.dat").exists());
+    assert!(!env.downloads.join("Other").join("report.dat.goliath.part").exists());
+
+    env.manager.shutdown();
+}
+
+// ---------------------------------------------------------------------------
+// Tests: browser download confirmation & save-folder options
+// ---------------------------------------------------------------------------
+
+fn created_pending(outcome: PendingAddOutcome) -> PendingConfirmation {
+    match outcome {
+        PendingAddOutcome::Created(confirmation) => confirmation,
+        other => panic!("expected a new pending confirmation, got {other:?}"),
+    }
+}
+
+fn pending_input(url: &str) -> PendingDownloadInput {
+    PendingDownloadInput {
+        url: url.to_string(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn pending_browser_downloads_dedupe_emit_event_and_cancel() {
+    let env = TestEnv::new(); // no runtime started: nothing can start downloading
+    let url_a = "https://cdn.example.com/files/archive.zip";
+    let url_b = "https://cdn.example.com/files/other.bin";
+
+    // New pending entry: event emitted, hidden headers kept internally only.
+    let input = PendingDownloadInput {
+        url: url_a.to_string(),
+        filename: Some("  archive.zip  ".into()),
+        mime_type: Some("application/zip".into()),
+        size: Some(2048),
+        page_url: Some("https://example.com/page".into()),
+        referrer: Some("https://example.com/ref".into()),
+        cookies: Some("session=secret".into()),
+        user_agent: Some("UA/Test".into()),
+    };
+    let first = created_pending(env.manager.add_pending_browser_download(input));
+    assert!(!first.id.is_empty());
+    assert_eq!(first.url, url_a);
+    assert_eq!(first.filename.as_deref(), Some("archive.zip"));
+    assert_eq!(first.mime_type.as_deref(), Some("application/zip"));
+    assert_eq!(first.size, Some(2048));
+    assert_eq!(first.host.as_deref(), Some("cdn.example.com"));
+    assert!(first.created_at > 0);
+    // Nothing was added to the download list.
+    assert!(env.manager.list_downloads().is_empty());
+    let events = env.events(EVENT_CONFIRM_REQUESTED);
+    assert_eq!(events.len(), 1);
+    let ev: Value = serde_json::from_str(&events[0]).unwrap();
+    assert_eq!(ev["id"], first.id);
+    assert_eq!(ev["url"], url_a);
+    assert_eq!(ev["filename"], "archive.zip");
+    assert_eq!(ev["mimeType"], "application/zip");
+    assert_eq!(ev["size"], 2048);
+    assert_eq!(ev["host"], "cdn.example.com");
+    assert!(ev.get("cookies").is_none());
+    assert!(ev.get("userAgent").is_none());
+    // Hidden metadata is retained for prepare/confirm.
+    let hidden = env.manager.get_pending(&first.id).unwrap();
+    assert_eq!(hidden.cookies.as_deref(), Some("session=secret"));
+    assert_eq!(hidden.user_agent.as_deref(), Some("UA/Test"));
+    assert_eq!(hidden.referrer.as_deref(), Some("https://example.com/ref"));
+    assert_eq!(hidden.page_url.as_deref(), Some("https://example.com/page"));
+
+    // Same URL again → pending duplicate, no new entry and no new event.
+    let dup = env.manager.add_pending_browser_download(PendingDownloadInput {
+        url: url_a.to_string(),
+        filename: Some("ignored.zip".into()),
+        size: Some(1),
+        ..Default::default()
+    });
+    match dup {
+        PendingAddOutcome::PendingDuplicate(confirmation) => {
+            assert_eq!(confirmation.id, first.id);
+            assert_eq!(confirmation.filename.as_deref(), Some("archive.zip"));
+        }
+        other => panic!("expected PendingDuplicate, got {other:?}"),
+    }
+    assert_eq!(env.manager.list_pending_confirmations().len(), 1);
+    assert_eq!(env.events(EVENT_CONFIRM_REQUESTED).len(), 1);
+
+    // A second distinct URL is listed newest first.
+    let second = created_pending(
+        env.manager
+            .add_pending_browser_download(pending_input(url_b)),
+    );
+    let listed = env.manager.list_pending_confirmations();
+    assert_eq!(listed.len(), 2);
+    assert_eq!(listed[0].id, second.id);
+    assert_eq!(listed[1].id, first.id);
+    assert_eq!(env.events(EVENT_CONFIRM_REQUESTED).len(), 2);
+
+    // An active (queued/downloading/paused) download with the same URL wins:
+    // the outcome reports the existing download instead of queueing a pending one.
+    let active = env
+        .manager
+        .add_downloads(AddDownloadsRequest {
+            urls: vec![url_a.to_string()],
+            start: Some(false),
+            ..Default::default()
+        })
+        .unwrap()
+        .remove(0);
+    match env
+        .manager
+        .add_pending_browser_download(pending_input(url_a))
+    {
+        PendingAddOutcome::ActiveDuplicate(item) => {
+            assert_eq!(item.id, active.id);
+            assert_eq!(item.status, DownloadStatus::Paused);
+        }
+        other => panic!("expected ActiveDuplicate, got {other:?}"),
+    }
+    // Existing pending entries are untouched.
+    assert_eq!(env.manager.list_pending_confirmations().len(), 2);
+
+    // Cancel / remove semantics.
+    assert!(env.manager.cancel_pending_download(&second.id).is_ok());
+    assert!(env.manager.get_pending(&second.id).is_none());
+    assert_eq!(
+        env.manager.cancel_pending_download(&second.id).unwrap_err(),
+        "Pending download not found"
+    );
+    let removed = env.manager.remove_pending(&first.id).unwrap();
+    assert_eq!(removed.id, first.id);
+    assert!(env.manager.list_pending_confirmations().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn prepare_download_confirmation_probes_and_falls_back() {
+    let env = TestEnv::new();
+
+    // Ranged server with Content-Disposition and MIME metadata.
+    let data = pattern_data(200 * 1024, 51);
+    let mut st = MockState::new(data.clone());
+    st.content_disposition = Some("attachment; filename=\"probe-name.zip\"".to_string());
+    st.content_type = "application/zip".to_string();
+    let server = MockServer::start(st).await;
+
+    // 1. No suggested filename → Content-Disposition wins, probe metadata wins over pending metadata.
+    let url_a = server.url("/ignored.bin");
+    let pending_a = created_pending(env.manager.add_pending_browser_download(
+        PendingDownloadInput {
+            url: url_a.clone(),
+            filename: None,
+            mime_type: Some("application/x-custom".into()),
+            size: Some(999),
+            page_url: Some("https://example.com/page".into()),
+            referrer: Some("https://example.com/ref".into()),
+            cookies: Some("session=secret".into()),
+            user_agent: Some("UA/Test".into()),
+            ..Default::default()
+        },
+    ));
+    let details = env
+        .manager
+        .prepare_download_confirmation(&pending_a.id)
+        .await
+        .unwrap();
+    assert_eq!(details.id, pending_a.id);
+    assert_eq!(details.url, url_a);
+    assert_eq!(details.final_url, url_a);
+    assert_eq!(details.filename, "probe-name.zip");
+    assert_eq!(details.mime_type.as_deref(), Some("application/zip"));
+    assert_eq!(details.size, data.len() as u64);
+    assert_eq!(details.host.as_deref(), Some("127.0.0.1"));
+    assert!(details.supports_ranges);
+    assert!(details.resumable);
+    assert_eq!(details.category, Category::Compressed);
+    assert_eq!(
+        details.save_dir,
+        env.downloads.join("Compressed").to_string_lossy()
+    );
+    assert!(details.free_space_bytes > 0);
+    assert_eq!(details.source, "browser");
+    // Preparing is read-only: the pending entry still exists.
+    assert!(env.manager.get_pending(&pending_a.id).is_some());
+    assert_eq!(env.manager.list_pending_confirmations().len(), 1);
+
+    // 2. Suggested filename is sanitized and wins over Content-Disposition.
+    let pending_b = created_pending(
+        env.manager
+            .add_pending_browser_download(PendingDownloadInput {
+                url: server.url("/ignored2.bin"),
+                filename: Some("my:custom?.exe".into()),
+                ..Default::default()
+            }),
+    );
+    let details_b = env
+        .manager
+        .prepare_download_confirmation(&pending_b.id)
+        .await
+        .unwrap();
+    assert_eq!(details_b.filename, "my_custom_.exe");
+    assert_eq!(details_b.category, Category::Programs);
+    assert_eq!(details_b.save_dir, env.downloads.join("Programs").to_string_lossy());
+    assert_eq!(details_b.mime_type.as_deref(), Some("application/zip"));
+    assert_eq!(details_b.size, data.len() as u64);
+
+    // 3. Failing server (HTTP 503 on probe) → graceful fallback to pending metadata + URL basename.
+    let mut failing = MockState::new(pattern_data(16 * 1024, 1));
+    failing.fail_first_requests = 1_000;
+    let failing = MockServer::start(failing).await;
+    let url_c = failing.url("/files/fallback.pdf?x=1");
+    let pending_c = created_pending(
+        env.manager
+            .add_pending_browser_download(PendingDownloadInput {
+                url: url_c.clone(),
+                filename: None,
+                mime_type: Some("application/pdf".into()),
+                size: Some(4096),
+                ..Default::default()
+            }),
+    );
+    let details_c = env
+        .manager
+        .prepare_download_confirmation(&pending_c.id)
+        .await
+        .unwrap();
+    assert_eq!(details_c.filename, "fallback.pdf");
+    assert_eq!(details_c.final_url, url_c);
+    assert_eq!(details_c.mime_type.as_deref(), Some("application/pdf"));
+    assert_eq!(details_c.size, 4096);
+    assert!(!details_c.supports_ranges);
+    assert!(!details_c.resumable);
+    assert_eq!(details_c.category, Category::Documents);
+    assert_eq!(details_c.save_dir, env.downloads.join("Documents").to_string_lossy());
+    assert_eq!(details_c.host.as_deref(), Some("127.0.0.1"));
+    assert!(details_c.free_space_bytes > 0);
+
+    // 4. Fallback without URL basename or suggested name → MIME-based filename guess.
+    let pending_d = created_pending(
+        env.manager
+            .add_pending_browser_download(PendingDownloadInput {
+                url: failing.url("/"),
+                filename: None,
+                mime_type: Some("application/pdf".into()),
+                size: None,
+                ..Default::default()
+            }),
+    );
+    let details_d = env
+        .manager
+        .prepare_download_confirmation(&pending_d.id)
+        .await
+        .unwrap();
+    assert_eq!(details_d.filename, "download.pdf");
+    assert_eq!(details_d.category, Category::Documents);
+    assert_eq!(details_d.size, 0);
+    assert!(!details_d.resumable);
+
+    // 5. Unknown id → error.
+    assert_eq!(
+        env.manager
+            .prepare_download_confirmation("missing-id")
+            .await
+            .unwrap_err(),
+        "Pending download not found"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn confirm_pending_start_creates_download_in_override_folder() {
+    let env = TestEnv::new();
+    env.settings(base_fast_patch());
+    env.manager.start();
+
+    let data = pattern_data(64 * 1024, 52);
+    let server = MockServer::start(MockState::new(data.clone())).await;
+    let url = server.url("/whatever");
+    let dest = env._dir.path().join("custom_dest"); // does not exist yet
+
+    let pending = created_pending(env.manager.add_pending_browser_download(
+        PendingDownloadInput {
+            url: url.clone(),
+            filename: Some("My:Report.pdf".into()),
+            mime_type: Some("application/pdf".into()),
+            size: Some(1),
+            page_url: Some("https://page.example/x".into()),
+            referrer: Some("https://ref.example/y".into()),
+            cookies: Some("session=secret".into()),
+            user_agent: Some("UA/Test".into()),
+            ..Default::default()
+        },
+    ));
+
+    let item = env
+        .manager
+        .confirm_pending_download(ConfirmDownloadRequest {
+            id: pending.id.clone(),
+            category: Category::Documents,
+            save_dir: dest.to_string_lossy().into_owned(),
+            own_folder: false,
+            remember_folder: false,
+            note: Some("  watch later  ".into()),
+            start: true,
+        })
+        .unwrap();
+    assert_ne!(item.id, pending.id);
+    assert_eq!(item.url, url);
+    assert_eq!(item.filename, "My_Report.pdf");
+    assert_eq!(item.category, Category::Documents);
+    assert!(item.category_locked);
+    assert_eq!(item.note.as_deref(), Some("watch later"));
+    assert_eq!(item.source, DownloadSource::Browser);
+    assert_eq!(item.referrer.as_deref(), Some("https://ref.example/y"));
+    assert_eq!(item.status, DownloadStatus::Queued);
+    // The override folder is used verbatim: no category subfolder is appended.
+    let expected_save = dest.join("My_Report.pdf");
+    assert_eq!(PathBuf::from(&item.save_path), expected_save);
+    assert_eq!(
+        PathBuf::from(&item.temp_path),
+        PathBuf::from(format!("{}.goliath.part", expected_save.display()))
+    );
+
+    // Pending entry consumed; confirming again fails.
+    assert!(env.manager.list_pending_confirmations().is_empty());
+    assert!(env.manager.get_pending(&pending.id).is_none());
+    assert_eq!(
+        env.manager
+            .confirm_pending_download(ConfirmDownloadRequest {
+                id: pending.id.clone(),
+                category: Category::Documents,
+                save_dir: dest.to_string_lossy().into_owned(),
+                ..Default::default()
+            })
+            .unwrap_err(),
+        "Pending download not found"
+    );
+
+    // The download completes in the override folder (note preserved).
+    let done = wait_for_status(&env.manager, &item.id, DownloadStatus::Completed, 15_000).await;
+    assert_eq!(PathBuf::from(&done.save_path), expected_save);
+    assert_eq!(std::fs::read(&expected_save).unwrap(), data);
+    assert_eq!(done.note.as_deref(), Some("watch later"));
+    assert!(
+        !dest.join("Documents").exists(),
+        "override folder must not get a category subfolder"
+    );
+    assert!(!env.downloads.join("Documents").join("My_Report.pdf").exists());
+
+    // Boundary JSON exposes `note` but never hidden headers.
+    let value = serde_json::to_value(&done).unwrap();
+    assert_eq!(value["note"], "watch later");
+    assert!(value.get("cookies").is_none());
+    assert!(value.get("userAgent").is_none());
+    assert!(value.get("saveDirOverride").is_none());
+
+    // DB row keeps the override + hidden headers.
+    let db = crate::db::Database::open(&env._dir.path().join("data").join("goliath.db")).unwrap();
+    let row = db
+        .load_downloads()
+        .unwrap()
+        .into_iter()
+        .find(|r| r.id == item.id)
+        .unwrap();
+    assert_eq!(row.save_dir_override.as_deref(), Some(dest.to_string_lossy().as_ref()));
+    assert_eq!(row.note.as_deref(), Some("watch later"));
+    assert_eq!(row.cookies.as_deref(), Some("session=secret"));
+    assert_eq!(row.user_agent.as_deref(), Some("UA/Test"));
+    assert_eq!(row.filename, "My_Report.pdf");
+    assert_eq!(row.source, DownloadSource::Browser);
+    assert!(row.category_locked);
+
+    env.manager.shutdown();
+}
+
+#[test]
+fn confirm_pending_later_with_own_folder_and_remembered_folder() {
+    let env = TestEnv::new(); // no runtime: `start=false` items stay paused, no network
+    let base = env._dir.path().join("Movies Library");
+    let pending = created_pending(env.manager.add_pending_browser_download(
+        PendingDownloadInput {
+            url: "https://example.invalid/movies/whatever".into(),
+            filename: Some("Big:Movie.mkv".into()),
+            mime_type: Some("video/x-matroska".into()),
+            size: Some(1234),
+            ..Default::default()
+        },
+    ));
+
+    // "Download later" (start=false) + own folder + remember folder; blank note ignored.
+    let item = env
+        .manager
+        .confirm_pending_download(ConfirmDownloadRequest {
+            id: pending.id.clone(),
+            category: Category::Videos,
+            save_dir: base.to_string_lossy().into_owned(),
+            own_folder: true,
+            remember_folder: true,
+            note: Some("   ".into()),
+            start: false,
+        })
+        .unwrap();
+    assert_eq!(item.status, DownloadStatus::Paused);
+    assert_eq!(item.category, Category::Videos);
+    assert!(item.category_locked);
+    assert_eq!(item.source, DownloadSource::Browser);
+    assert_eq!(item.note, None);
+    assert_eq!(item.filename, "Big_Movie.mkv");
+    // Own folder = <base>/<sanitized file stem>; file lands directly inside it.
+    let own_dir = base.join("Big_Movie");
+    assert_eq!(PathBuf::from(&item.save_path), own_dir.join("Big_Movie.mkv"));
+    assert_eq!(
+        PathBuf::from(&item.temp_path),
+        own_dir.join("Big_Movie.mkv.goliath.part")
+    );
+    assert!(env.manager.list_pending_confirmations().is_empty());
+
+    // Remembered folder persisted in settings (memory + DB) and announced via settings://updated.
+    let settings = env.manager.settings_snapshot();
+    assert_eq!(
+        settings.remembered_folders.get(&Category::Videos).map(String::as_str),
+        Some(base.to_string_lossy().as_ref())
+    );
+    assert_eq!(
+        env.manager.category_save_dir(Category::Videos).save_dir,
+        base.to_string_lossy()
+    );
+    assert!(env.manager.category_save_dir(Category::Videos).free_space_bytes > 0);
+    let db = crate::db::Database::open(&env._dir.path().join("data").join("goliath.db")).unwrap();
+    let stored = db.load_settings().unwrap();
+    assert_eq!(
+        stored.remembered_folders.get(&Category::Videos).map(String::as_str),
+        Some(base.to_string_lossy().as_ref())
+    );
+    let events = env.events(EVENT_SETTINGS_UPDATED);
+    assert_eq!(events.len(), 1);
+    let ev: Value = serde_json::from_str(&events[0]).unwrap();
+    assert_eq!(ev["rememberedFolders"]["videos"], base.to_string_lossy().as_ref());
+    assert!(ev.get("downloadDir").is_some());
+    assert!(ev.get("maxConcurrentDownloads").is_some());
+
+    // The remembered folder is now the default for this category: an empty
+    // saveDir in a later confirmation resolves to it (no category subfolder).
+    let pending2 = created_pending(
+        env.manager
+            .add_pending_browser_download(pending_input("https://example.invalid/second.mp4")),
+    );
+    let item2 = env
+        .manager
+        .confirm_pending_download(ConfirmDownloadRequest {
+            id: pending2.id.clone(),
+            category: Category::Videos,
+            save_dir: String::new(),
+            own_folder: false,
+            remember_folder: false,
+            note: Some("second".into()),
+            start: false,
+        })
+        .unwrap();
+    assert_eq!(PathBuf::from(&item2.save_path), base.join("second.mp4"));
+    assert_eq!(item2.note.as_deref(), Some("second"));
+    assert!(env
+        .manager
+        .get_pending(&pending2.id)
+        .is_none());
+
+    // Clearing the remembered folder through update_settings restores the
+    // normal downloadDir / categoryFolder default.
+    env.manager
+        .update_settings(SettingsPatch {
+            remembered_folders: Some(BTreeMap::from([(Category::Videos, String::new())])),
+            ..Default::default()
+        })
+        .unwrap();
+    let cleared = env.manager.settings_snapshot();
+    assert!(cleared.remembered_folders.is_empty());
+    assert_eq!(
+        crate::manager::download_dir_for(&cleared, Category::Videos),
+        env.downloads.join("Videos")
+    );
+    // Every confirm consumed its pending entry.
+    assert!(env.manager.list_pending_confirmations().is_empty());
+}
+
+#[test]
+fn add_downloads_save_dir_override_note_and_category_change() {
+    let env = TestEnv::new(); // no runtime: paused items stay paused
+    let override_dir = env._dir.path().join("override_dest");
+
+    let items = env
+        .manager
+        .add_downloads(AddDownloadsRequest {
+            urls: vec![
+                "https://example.invalid/a/pic.png".to_string(),
+                "https://example.invalid/b/pic.png".to_string(),
+            ],
+            category: Some(Category::Images),
+            save_dir: Some(override_dir.to_string_lossy().into_owned()),
+            note: Some("  holiday pic  ".into()),
+            source: Some(DownloadSource::Browser),
+            start: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(items.len(), 2);
+    // Override folder used verbatim (no "Images" subfolder), unique names preserved.
+    assert_eq!(PathBuf::from(&items[0].save_path), override_dir.join("pic.png"));
+    assert_eq!(
+        PathBuf::from(&items[1].save_path),
+        override_dir.join("pic (1).png")
+    );
+    assert_eq!(items[0].category, Category::Images);
+    assert!(items[0].category_locked);
+    assert_eq!(items[0].note.as_deref(), Some("holiday pic"));
+    assert_eq!(items[0].source, DownloadSource::Browser);
+    assert_eq!(
+        PathBuf::from(&items[0].temp_path),
+        override_dir.join("pic.png.goliath.part")
+    );
+    // Adding does not create the folder or file yet.
+    assert!(!override_dir.exists());
+
+    // Blank saveDir / note are ignored → normal category folder, no note.
+    let plain = env
+        .manager
+        .add_downloads(AddDownloadsRequest {
+            urls: vec!["https://example.invalid/c/photo.jpg".to_string()],
+            category: Some(Category::Images),
+            save_dir: Some("   ".into()),
+            note: Some("   ".into()),
+            start: Some(false),
+            ..Default::default()
+        })
+        .unwrap()
+        .remove(0);
+    assert_eq!(
+        PathBuf::from(&plain.save_path),
+        env.downloads.join("Images").join("photo.jpg")
+    );
+    assert_eq!(plain.note, None);
+
+    // Category change keeps the override folder (no move, category still updates).
+    let moved = env
+        .manager
+        .set_download_category(&items[0].id, Category::Documents)
+        .unwrap();
+    assert_eq!(moved.category, Category::Documents);
+    assert!(moved.category_locked);
+    assert_eq!(PathBuf::from(&moved.save_path), override_dir.join("pic.png"));
+    assert_eq!(moved.note.as_deref(), Some("holiday pic"));
+
+    // Without an override, category changes move into the new category folder.
+    let moved_plain = env
+        .manager
+        .set_download_category(&plain.id, Category::Videos)
+        .unwrap();
+    assert_eq!(
+        PathBuf::from(&moved_plain.save_path),
+        env.downloads.join("Videos").join("photo.jpg")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn retry_after_zero_byte_failure_keeps_save_dir_override() {
+    let env = TestEnv::new();
+    env.settings(base_fast_patch());
+    env.manager.start();
+
+    let data = pattern_data(64 * 1024, 41);
+    let mut st = MockState::new(data.clone());
+    st.fail_first_requests = 1; // probe gets HTTP 503 → failure before any byte is written
+    let server = MockServer::start(st).await;
+    let override_dir = env._dir.path().join("pinned_dest");
+
+    let created = env
+        .manager
+        .add_downloads(AddDownloadsRequest {
+            urls: vec![server.url("/pinned.dat")],
+            category: Some(Category::Other),
+            save_dir: Some(override_dir.to_string_lossy().into_owned()),
+            note: Some("keep me".into()),
+            start: Some(true),
+            ..Default::default()
+        })
+        .unwrap()
+        .remove(0);
+    let expected_save = override_dir.join("pinned.dat");
+    assert_eq!(PathBuf::from(&created.save_path), expected_save);
+
+    let failed = wait_for_status(&env.manager, &created.id, DownloadStatus::Failed, 10_000).await;
+    assert_eq!(failed.error_code.as_deref(), Some("http_5xx"));
+    assert_eq!(failed.downloaded, 0);
+    assert_eq!(failed.note.as_deref(), Some("keep me"));
+    assert_eq!(PathBuf::from(&failed.save_path), expected_save);
+
+    // Retry with 0 bytes downloaded keeps the explicit override folder.
+    server.state.lock().unwrap().fail_first_requests = 0;
+    env.manager.retry_download(&created.id).unwrap();
+    let done = wait_for_status(&env.manager, &created.id, DownloadStatus::Completed, 15_000).await;
+    assert_eq!(PathBuf::from(&done.save_path), expected_save);
+    assert_eq!(std::fs::read(&expected_save).unwrap(), data);
+    assert_eq!(done.note.as_deref(), Some("keep me"));
+    assert!(
+        !env.downloads.join("Other").join("pinned.dat").exists(),
+        "retry must not fall back to the category folder"
+    );
+    env.manager.shutdown();
+}
+
+#[test]
+fn free_space_and_host_helpers() {
+    use crate::manager::{available_space_for_path, free_space_for_path, host_from_url};
+
+    assert_eq!(host_from_url("https://example.com:8443/a/b?c=1").as_deref(), Some("example.com"));
+    assert_eq!(host_from_url("http://sub.example.org/x").as_deref(), Some("sub.example.org"));
+    assert_eq!(host_from_url("not a url"), None);
+    assert_eq!(host_from_url("ftp://example.com/x"), Some("example.com".to_string()));
+
+    let dir = tempfile::tempdir().unwrap();
+    let existing = dir.path();
+    let nested_missing = existing.join("a").join("b").join("c");
+    assert!(!nested_missing.exists());
+    let space_existing = available_space_for_path(existing);
+    let space_nested = available_space_for_path(&nested_missing);
+    assert!(space_existing.is_some(), "free space for an existing folder must resolve");
+    assert!(space_nested.is_some(), "missing folders must resolve via the nearest existing ancestor");
+    // `free_space_for_path` wraps the same lookup (0 only when unknown).
+    assert!(free_space_for_path(&nested_missing) > 0);
+    assert!(free_space_for_path(existing) > 0);
+    // Relative paths with no existing ancestor still resolve (via cwd).
+    assert!(available_space_for_path(Path::new("goliath-definitely-missing-dir/sub")).is_some());
+}
+
+// ---------------------------------------------------------------------------
 // Tests: crash recovery
 // ---------------------------------------------------------------------------
 
@@ -1737,4 +2705,29 @@ async fn pause_all_and_resume_all() {
         assert_eq!(std::fs::read(&done.save_path).unwrap(), data);
     }
     env.manager.shutdown();
+}
+
+#[test]
+fn partial_preallocation_is_sparse_and_deletion_frees_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("huge.zip.goliath.part");
+    let logical: u64 = 512 * 1024 * 1024;
+    let file = crate::manager::create_partial_file(&path, Some(logical), "huge.zip").unwrap();
+    assert_eq!(file.metadata().unwrap().len(), logical);
+    let allocated_before = crate::manager::allocated_file_size(&path);
+    assert!(
+        allocated_before < logical / 2,
+        "expected a sparse partial, but {allocated_before} bytes are allocated for {logical} logical bytes"
+    );
+    // A positioned write near the very end of the logical range must not force
+    // the whole 512 MiB file to be allocated.
+    crate::engine::write_all_at(&file, b"end!", logical - 4).unwrap();
+    let allocated_after = crate::manager::allocated_file_size(&path);
+    assert!(
+        allocated_after < logical / 2,
+        "write at the end allocated the whole file: {allocated_after} bytes"
+    );
+    drop(file);
+    std::fs::remove_file(&path).unwrap();
+    assert!(!path.exists());
 }
