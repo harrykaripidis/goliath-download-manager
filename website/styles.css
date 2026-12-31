@@ -333,7 +333,7 @@ code {
   width: min(360px, calc(100vw - 32px));
   padding: 8px;
   border-radius: 16px;
-  background: linear-gradient(180deg, rgba(17, 25, 43, 0.98), rgba(10, 15, 28, 0.99));
+  background: linear-gradient(180deg, #111a2d 0%, #0a101d 100%);
   border: 1px solid var(--border-strong);
   box-shadow:
     0 28px 70px -20px rgba(0, 0, 0, 0.9),
@@ -753,6 +753,8 @@ code {
   margin-bottom: 32px;
 }
 .hero-cta {
+  position: relative;
+  z-index: 3;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -769,6 +771,9 @@ code {
   color: var(--text-3);
   font-size: 0.82rem;
   font-weight: 500;
+}
+.hero-copy:has(.hero-cta .dropdown.is-open) .hero-trust {
+  visibility: hidden;
 }
 .hero-trust li {
   display: inline-flex;
