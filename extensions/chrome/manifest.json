@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Goliath Download Manager",
   "short_name": "Goliath",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Capture browser downloads and downloadable links and hand them to Goliath Download Manager.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlpv4ODk4R69l0eg09qGFvoJ4srIe5PCtjgHZMcUz+YRbkwQC7G+8aTi4i89W2Myw7/MvZWkiTPEJRf2C/lxUQYMhG+qTKYXtjflI6d+KTx8Xih9TKcgQUkAXZQeceGvYor3IN0QpqMOWiNKageTJOlQxtzH2+DmhXjJs9fkvnuhpznCDkZ3izvriOPIxr8QDrIZbVVVSBPzCQm7uGCLNwukXhm8UqvZFY2UpGfazwr4O+OSGQjyRx9D2lrWRBVqDz/HG43SzetRlYn7prS/RXv8M5ntMSHu1Gj0yBQfUWwDXnuwDUrZVbAWOYii9vbBUmr/u42rFrPY/2TJrOD0cOwIDAQAB",
   "icons": {

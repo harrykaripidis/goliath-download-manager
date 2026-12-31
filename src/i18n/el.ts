@@ -563,4 +563,19 @@ export const el: { [K in keyof EnDictionary]: TranslationEntry } = {
   "dock.limit": "Όριο: {speed}",
   "dock.freeSpace": "{size} ελεύθερα",
   "dock.freeSpaceUnknown": "Ελεύθερος χώρος —",
+
+  // ── Connections dock (1.1.2) ─────────────────────────────────────────────
+  "connections.tabsAria": "Λεπτομέρειες συνδέσεων",
+  "connections.tabConnections": "Συνδέσεις",
+  "connections.tabSpeed": "Ταχύτητα",
+  "connections.tabInfo": "Πληροφορίες",
+  "connections.fileMap": "Χάρτης αρχείου",
+  "connections.connBadge": "{count} συνδέσεις",
+  "connections.collapse": "Σύμπτυξη πίνακα συνδέσεων",
+  "connections.expand": "Ανάπτυξη πίνακα συνδέσεων",
+  "connections.emptyTitle": "Δεν έχει επιλεγεί λήψη",
+  "connections.emptyBody": "Ξεκινήστε ή επιλέξτε μια λήψη για να δείτε εδώ τις συνδέσεις της.",
+  "connections.completedTitle": "Η λήψη ολοκληρώθηκε",
+  "connections.completedBody": "Η πρόοδος και ο χάρτης αρχείου αποκρύπτονται για τις ολοκληρωμένες λήψεις.",
+  "detail.statusLabel": "Κατάσταση",
 };

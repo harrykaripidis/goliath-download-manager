@@ -58,6 +58,7 @@ No telemetry. No remote assets. Everything runs and stays on your machine.
 - **English + Greek** — complete, natural translations for every screen, tooltip and error, switchable instantly from the titlebar.
 - **Dark and light themes** — hand-crafted obsidian/glass dark theme and a polished light theme, with animated transitions that respect `prefers-reduced-motion`.
 - **Desktop polish** — custom titlebar, system tray with quick actions, single-instance focus, close-to-tray, start minimized, keyboard shortcuts.
+- **Persistent bottom Connections panel** — Connections / Speed / Info tabs, a colored File map, a two-column per-segment grid with live speeds, a connection-count badge and collapse toggle, plus a status strip with active/queued counts, remaining size, global speed limit and free space. The sidebar stays unchanged.
 - **Two distributions** — per-machine Windows installer (Program Files) and a portable ZIP that needs no installation or admin rights.
 
 ## Screenshots
@@ -77,7 +78,7 @@ No telemetry. No remote assets. Everything runs and stays on your machine.
 
 ### Option A — Installer (recommended)
 
-1. Download **`GoliathDownloadManager-1.1.1-Setup-x64.exe`** from the [latest release](https://github.com/harrykaripidis/goliath-download-manager/releases/latest).
+1. Download **`GoliathDownloadManager-1.1.2-Setup-x64.exe`** from the [latest release](https://github.com/harrykaripidis/goliath-download-manager/releases/latest).
 2. Run it and approve the UAC prompt. Goliath installs per-machine into `C:\Program Files\Goliath Download Manager` with Start Menu and uninstall entries.
 3. Launch **Goliath Download Manager** from the Start Menu.
 
@@ -86,7 +87,7 @@ No telemetry. No remote assets. Everything runs and stays on your machine.
 
 ### Option B — Portable
 
-1. Download **`GoliathDownloadManager-1.1.1-portable-x64.zip`** and extract it anywhere you can write to.
+1. Download **`GoliathDownloadManager-1.1.2-portable-x64.zip`** and extract it anywhere you can write to.
 2. Run `goliath-download-manager.exe` from the extracted folder. The included `portable.flag` marks the copy as portable, so updates replace files in that folder instead of running the installer.
 
 ### First steps
@@ -181,7 +182,7 @@ npm run release:prepare # latest.json + SHA256SUMS.txt in release/
 Release scripts accept extra options, for example:
 
 ```powershell
-npm run release:prepare -- --notes-file docs/release-notes/v1.1.1.md
+npm run release:prepare -- --notes-file docs/release-notes/v1.1.2.md
 node scripts/release-manifest.mjs --check
 ```
 
@@ -247,9 +248,9 @@ Every release publishes `SHA256SUMS.txt` (all binary assets) and `latest.json` (
 **PowerShell**
 
 ```powershell
-Get-FileHash .\GoliathDownloadManager-1.1.1-Setup-x64.exe -Algorithm SHA256
+Get-FileHash .\GoliathDownloadManager-1.1.2-Setup-x64.exe -Algorithm SHA256
 # or
-certutil -hashfile .\GoliathDownloadManager-1.1.1-Setup-x64.exe SHA256
+certutil -hashfile .\GoliathDownloadManager-1.1.2-Setup-x64.exe SHA256
 ```
 
 **Linux / macOS** (after downloading `SHA256SUMS.txt` and the assets into one folder)
@@ -261,14 +262,14 @@ sha256sum -c SHA256SUMS.txt
 Maintainers can validate a local `release/` folder produced by `npm run release:prepare` (schema, URLs, sizes, hashes and file headers):
 
 ```powershell
-node scripts/release-manifest.mjs --check --tag v1.1.1
+node scripts/release-manifest.mjs --check --tag v1.1.2
 ```
 
 The app repeats the SHA-256 check itself on every downloaded update and deletes the file if it does not match.
 
 ## Limitations and roadmap
 
-**Current limitations (1.1.1)**
+**Current limitations (1.1.2)**
 
 - **HTTP/HTTPS only** — no FTP/SFTP, BitTorrent/magnet, Metalink, or video-site stream extraction. URLs must be direct downloadable resources.
 - **Single-stream fallback** — servers that ignore `Range` requests download in one connection and cannot be resumed mid-file.

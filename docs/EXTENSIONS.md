@@ -207,7 +207,7 @@ npm run test:extensions    # node --test tests/extensions.test.mjs
 
 ## Store distribution caveat
 
-Goliath 1.1.1 extensions are **not published** on the Chrome Web Store, Microsoft Edge Add-ons or addons.mozilla.org:
+Goliath 1.1.2 extensions are **not published** on the Chrome Web Store, Microsoft Edge Add-ons or addons.mozilla.org:
 
 - **Chrome/Edge:** must be loaded unpacked in Developer mode. They persist across restarts but display the unpacked-extension notice, and browsers may show a startup prompt about developer-mode extensions.
 - **Firefox:** the `.xpi` is unsigned. `about:debugging` temporary add-ons are removed when Firefox exits. Permanent installation requires a signature from Mozilla (AMO listed or unlisted signing) or an enterprise policy / Firefox Developer Edition or Nightly with signature enforcement disabled. `strict_min_version` is `115.0`.

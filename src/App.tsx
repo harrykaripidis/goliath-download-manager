@@ -30,7 +30,7 @@ import { ConfirmDialog } from "./components/ConfirmDialog";
 import { DetailPanel } from "./components/DetailPanel";
 import { DownloadConfirmModal } from "./components/DownloadConfirmModal";
 import { Sidebar } from "./components/Sidebar";
-import { StatusDock } from "./components/StatusDock";
+import { ConnectionsDock } from "./components/ConnectionsDock";
 import { Titlebar } from "./components/Titlebar";
 import { ToastProvider, useToast } from "./components/Toast";
 import { AboutView, type UpdateUiState } from "./views/AboutView";
@@ -942,8 +942,9 @@ function AppShell({ lang, setLang }: { lang: Language; setLang: (lang: Language)
             ) : null}
           </AnimatePresence>
           </div>
-          <StatusDock
+          <ConnectionsDock
             downloads={downloads}
+            selectedItem={selectedItem}
             globalLimitKbps={settings.globalSpeedLimitKbps}
             freeSpaceBytes={downloadDirFreeSpace}
           />

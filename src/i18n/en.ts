@@ -571,6 +571,21 @@ export const en = {
   "dock.limit": "Limit: {speed}",
   "dock.freeSpace": "{size} free",
   "dock.freeSpaceUnknown": "Free space —",
+
+  // ── Connections dock (1.1.2) ─────────────────────────────────────────────
+  "connections.tabsAria": "Connection details",
+  "connections.tabConnections": "Connections",
+  "connections.tabSpeed": "Speed",
+  "connections.tabInfo": "Info",
+  "connections.fileMap": "File map",
+  "connections.connBadge": "{count} conn",
+  "connections.collapse": "Collapse connections panel",
+  "connections.expand": "Expand connections panel",
+  "connections.emptyTitle": "No download selected",
+  "connections.emptyBody": "Start or select a download to see its connections here.",
+  "connections.completedTitle": "Download complete",
+  "connections.completedBody": "Progress and the file map are hidden for finished downloads.",
+  "detail.statusLabel": "Status",
 } as const;
 
 export type EnDictionary = typeof en;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowDownToLine,
@@ -28,7 +28,6 @@ import { CATEGORIES } from "../lib/categories";
 import { localizeDownloadError } from "../lib/errors";
 import {
   breakablePath,
-  clamp,
   formatBandwidth,
   formatBytes,
   formatDateTime,
@@ -55,22 +54,6 @@ export interface DetailPanelProps {
 
 /** Per-download speed cap presets in kilobits/sec (1–50 Mbps). */
 const PER_DOWNLOAD_SPEED_PRESETS = [1024, 2048, 5120, 10240, 25600, 51200];
-
-/** Palette cycled through the File map blocks and segment rows. */
-const FILE_MAP_COLORS = [
-  "#818cf8",
-  "#60a5fa",
-  "#22d3ee",
-  "#34d399",
-  "#fbbf24",
-  "#fb7185",
-  "#c084fc",
-  "#f472b6",
-];
-
-function segmentColor(index: number): string {
-  return FILE_MAP_COLORS[index % FILE_MAP_COLORS.length];
-}
 
 function Section({
   title,
@@ -116,33 +99,6 @@ export function DetailPanel({
   const [categoryBusy, setCategoryBusy] = useState(false);
   const [pendingSpeedLimit, setPendingSpeedLimit] = useState<number | null>(null);
   const [speedLimitBusy, setSpeedLimitBusy] = useState(false);
-
-  // Per-segment live speeds (bytes/sec), derived from consecutive snapshots of
-  // the same download: delta bytes / delta time. Empty while not downloading.
-  const [segSpeeds, setSegSpeeds] = useState<Record<number, number>>({});
-  const segPrevRef = useRef<{ id: string; at: number; bytes: Map<number, number> } | null>(null);
-
-  useEffect(() => {
-    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
-    const prev = segPrevRef.current;
-    const next: Record<number, number> = {};
-    if (prev && prev.id === item.id && item.status === "downloading") {
-      const dt = (now - prev.at) / 1000;
-      if (dt > 0.05) {
-        for (const seg of item.segments) {
-          const before = prev.bytes.get(seg.index) ?? seg.downloaded;
-          const delta = Math.max(0, seg.downloaded - before);
-          next[seg.index] = delta / dt;
-        }
-      }
-    }
-    segPrevRef.current = {
-      id: item.id,
-      at: now,
-      bytes: new Map(item.segments.map((s) => [s.index, s.downloaded])),
-    };
-    setSegSpeeds(next);
-  }, [item]);
 
   const knownSize = item.totalSize > 0;
   const status = item.status;
@@ -290,9 +246,6 @@ export function DetailPanel({
       setConfirmOpen(false);
     }
   };
-
-  const showSegments = item.supportsRanges !== false && item.segments.length > 0;
-  const singleStream = item.supportsRanges === false;
 
   return (
     <motion.aside
@@ -468,82 +421,6 @@ export function DetailPanel({
             ))}
           </dl>
         </Section>
-
-        {/* File map (hidden once the download is complete) */}
-        {status !== "completed" ? (
-          <Section
-            title={t("detail.fileMapTitle")}
-            aside={showSegments ? t("row.segments", { count: item.segments.length }) : undefined}
-          >
-            {singleStream ? (
-              <p className="detail-note">{t("detail.segmentsSingle")}</p>
-            ) : !showSegments ? (
-              <p className="detail-note">{t("detail.segmentsNone")}</p>
-            ) : (
-              <>
-                <div className={`file-map-bar is-${status}`} aria-hidden="true">
-                  {item.segments.map((seg) => {
-                    const len = Math.max(1, seg.end - seg.start);
-                    const p = clamp(seg.downloaded / len, 0, 1);
-                    const color = segmentColor(seg.index);
-                    return (
-                      <span
-                        key={seg.index}
-                        className={`file-map-block${seg.active ? " is-active" : ""}${seg.done ? " is-done" : ""}`}
-                        style={{ flexGrow: len, flexBasis: 0, "--seg-color": color } as CSSProperties}
-                      >
-                        <span className="file-map-fill" style={{ width: `${p * 100}%` }} />
-                      </span>
-                    );
-                  })}
-                </div>
-                <p className="detail-note">{t("detail.segmentsNote", { count: item.segments.length })}</p>
-                <ul className="seg-list">
-                  {item.segments.map((seg) => {
-                    const len = Math.max(1, seg.end - seg.start);
-                    const p = clamp(seg.downloaded / len, 0, 1);
-                    const color = segmentColor(seg.index);
-                    const stateLabel = seg.done
-                      ? t("detail.segmentDone")
-                      : seg.active
-                        ? t("detail.segmentActive")
-                        : t("detail.segmentIdle");
-                    const activeNow = status === "downloading" && seg.active && !seg.done;
-                    const speedBps = segSpeeds[seg.index] ?? 0;
-                    const speedLabel = activeNow ? (speedBps > 0 ? formatSpeed(speedBps) : "0 B/s") : "—";
-                    return (
-                      <li
-                        key={seg.index}
-                        className={`seg-row${seg.active ? " is-active" : ""}`}
-                        style={{ "--seg-color": color } as CSSProperties}
-                        title={t("detail.segmentN", { index: seg.index + 1 })}
-                      >
-                        <span className="seg-dot" aria-hidden="true" />
-                        <span className="seg-idx">#{seg.index + 1}</span>
-                        <span className="seg-range">
-                          {t("detail.range", { start: formatBytes(seg.start), end: formatBytes(seg.end) })}
-                        </span>
-                        <span
-                          className={`seg-speed${activeNow && speedBps > 0 ? " is-live" : ""}`}
-                          title={t("detail.speed")}
-                        >
-                          {speedLabel}
-                        </span>
-                        <span className="seg-pct">{formatPercent(p)}</span>
-                        <span className={`seg-state${seg.done ? " is-done" : seg.active ? " is-active" : ""}`}>
-                          {stateLabel}
-                        </span>
-                        <span className="seg-mini" aria-hidden="true">
-                          <span className="seg-mini-fill" style={{ width: `${p * 100}%` }} />
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
-            )}
-          </Section>
-        ) : null}
 
         {/* Category override */}
         <Section
