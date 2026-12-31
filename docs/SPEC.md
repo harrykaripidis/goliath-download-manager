@@ -1,6 +1,6 @@
 # Goliath Download Manager — Build Specification & Contracts
 
-> Version 1.1.0 · Source of truth for all agents working on this repository.
+> Version 1.1.1 · Source of truth for all agents working on this repository.
 
 ## 1. Product summary
 
@@ -33,7 +33,7 @@ Goliath Download Manager is a fast, modern desktop download manager (Windows-fir
 - App/product name: `Goliath Download Manager`
 - Main binary: `goliath-download-manager` (`mainBinaryName` in `tauri.conf.json`)
 - Bundle identifier: `com.goliath.downloadmanager`
-- Version: `1.1.0`
+- Version: `1.1.1`
 - Rust crate names: `goliath-download-manager` (in `src-tauri/`), `goliath-native-host` (in `native-host/`)
 - GitHub repo: `https://github.com/harrykaripidis/goliath-download-manager`
 - Default update manifest URL: `https://github.com/harrykaripidis/goliath-download-manager/releases/latest/download/latest.json`

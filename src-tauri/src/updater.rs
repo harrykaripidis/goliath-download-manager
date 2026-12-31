@@ -288,14 +288,18 @@ try {
         if (-not (Test-Path -LiteralPath $target)) { $target = $AppExe }
         if (Test-Path -LiteralPath $target) {
             Write-Log "relaunching $target"
-            Start-Process -FilePath $target
+            Start-Process -FilePath $target -WorkingDirectory (Split-Path -Parent $target)
         }
     }
     else {
         $staging = Join-Path $env:TEMP ("goliath-update-" + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Force -Path $staging | Out-Null
         Write-Log "expanding portable archive into $staging"
-        Expand-Archive -LiteralPath $UpdateFile -DestinationPath $staging -Force
+        # Use .NET ZipFile directly: Windows PowerShell 5.1's Expand-Archive
+        # calls an ExtractToDirectory overload that does not exist on .NET
+        # Framework, so it fails on every portable update.
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($UpdateFile, $staging)
         $found = Get-ChildItem -LiteralPath $staging -Filter 'goliath-download-manager.exe' -Recurse -File | Select-Object -First 1
         if (-not $found) { throw 'goliath-download-manager.exe was not found in the update archive' }
         $sourceDir = $found.Directory.FullName
@@ -311,6 +315,23 @@ try {
 }
 catch {
     Write-Log ("update helper failed: " + $_.Exception.Message)
+    # Never leave the user without their app: if the installer was cancelled or
+    # failed, start the existing version again.
+    try {
+        if ($Kind -eq 'installer') {
+            $target = $InstalledExe
+            if (-not (Test-Path -LiteralPath $target)) { $target = $AppExe }
+            if (Test-Path -LiteralPath $target) {
+                Write-Log "relaunching existing $target after failure"
+                Start-Process -FilePath $target -WorkingDirectory (Split-Path -Parent $target)
+            }
+        }
+        elseif (Test-Path -LiteralPath $AppExe) {
+            Write-Log "relaunching existing $AppExe after failure"
+            Start-Process -FilePath $AppExe -WorkingDirectory $AppDir
+        }
+    }
+    catch { }
 }
 "#;
 
@@ -582,8 +603,12 @@ impl Updater {
             use std::os::windows::process::CommandExt;
             use std::process::{Command, Stdio};
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            const DETACHED_PROCESS: u32 = 0x0000_0008;
             const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+            // NOTE: do NOT add DETACHED_PROCESS here. Combined with Stdio::null,
+            // Windows PowerShell exits immediately without executing the script
+            // when launched detached, so the update was downloaded but never
+            // applied and the app just closed. CREATE_NO_WINDOW + its own process
+            // group runs the helper hidden and survives the parent exiting.
             let mut cmd = Command::new("powershell.exe");
             cmd.arg("-NoProfile")
                 .arg("-ExecutionPolicy")
@@ -609,7 +634,7 @@ impl Updater {
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+                .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
             let child = cmd
                 .spawn()
                 .map_err(|e| format!("Failed to start the update helper: {e}"))?;
@@ -833,7 +858,8 @@ mod tests {
     #[test]
     fn apply_script_has_no_interpolation_placeholders_for_untrusted_values() {
         assert!(APPLY_SCRIPT.contains("Wait-Process"));
-        assert!(APPLY_SCRIPT.contains("Expand-Archive"));
+        assert!(APPLY_SCRIPT.contains("ZipFile]::ExtractToDirectory"));
+        assert!(!APPLY_SCRIPT.contains("Expand-Archive -LiteralPath"));
         assert!(APPLY_SCRIPT.contains("'/S'"));
         assert!(APPLY_SCRIPT.contains("param("));
     }

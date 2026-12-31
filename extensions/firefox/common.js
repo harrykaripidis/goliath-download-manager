@@ -20,7 +20,7 @@
 
   var NATIVE_HOST = "com.goliath.download_manager";
   var APP_NAME = "Goliath Download Manager";
-  var VERSION = "1.1.0";
+  var VERSION = "1.1.1";
 
   var STORAGE_KEYS = {
     settings: "goliath.settings",
