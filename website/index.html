@@ -1,0 +1,879 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Goliath Download Manager — Download without limits.</title>
+    <meta
+      name="description"
+      content="Goliath Download Manager is a fast, modern, multi-threaded Windows download manager with dynamic segmentation, browser capture, smart categorization, auto-updates and full English & Greek support."
+    />
+    <meta name="theme-color" content="#05070e" />
+    <meta property="og:title" content="Goliath Download Manager — Download without limits." />
+    <meta
+      property="og:description"
+      content="A fast, modern, multi-threaded download manager for Windows. Browser capture, dynamic segments, smart queueing and auto-updates."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="assets/brand/readme-banner.png" />
+    <link rel="icon" type="image/svg+xml" href="assets/brand/logo-mark.svg" />
+    <link
+      rel="preload"
+      href="assets/fonts/inter-latin-wght-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="script.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <!-- Icon sprite -->
+    <svg xmlns="http://www.w3.org/2000/svg" class="icon-sprite" aria-hidden="true" focusable="false">
+      <symbol id="i-download" viewBox="0 0 24 24">
+        <path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 19.5h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24">
+        <path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="i-github" viewBox="0 0 24 24">
+        <path fill="currentColor" d="M12 .7C5.7.7.7 5.8.7 12c0 5 3.2 9.2 7.7 10.7.6.1.8-.2.8-.6v-2c-3.1.7-3.8-1.3-3.8-1.3-.5-1.3-1.3-1.6-1.3-1.6-1-.7.1-.7.1-.7 1.1.1 1.7 1.2 1.7 1.2 1 1.7 2.6 1.2 3.3.9.1-.7.4-1.2.7-1.5-2.5-.3-5.1-1.2-5.1-5.5 0-1.2.4-2.2 1.1-3-.1-.3-.5-1.4.1-2.9 0 0 .9-.3 3.1 1.1a10.7 10.7 0 0 1 5.6 0c2.2-1.4 3.1-1.1 3.1-1.1.6 1.5.2 2.6.1 2.9.7.8 1.1 1.8 1.1 3 0 4.3-2.6 5.2-5.1 5.5.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6 4.5-1.5 7.7-5.7 7.7-10.7C23.3 5.8 18.3.7 12 .7Z" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m5 12.5 4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24">
+        <path d="M12 3 4.5 6v5.3c0 4.6 3.1 8.2 7.5 9.7 4.4-1.5 7.5-5.1 7.5-9.7V6L12 3Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" />
+        <path d="m8.7 12 2.3 2.3 4.3-4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.9" />
+        <path d="M3 12h18M12 3c2.6 2.5 4 5.6 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.6-4-9s1.4-6.5 4-9Z" fill="none" stroke="currentColor" stroke-width="1.9" />
+      </symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="12.5" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.9" />
+        <path d="M8.5 20.5h7M12 16.5v4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-package" viewBox="0 0 24 24">
+        <path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5v-9Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" />
+        <path d="M3.5 7.5 12 12l8.5-4.5M12 12v9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="i-chrome" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8" />
+        <circle cx="12" cy="12" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8" />
+        <path d="M12 8.6h8.6M9 13.8 4.8 6.6M14.8 14.1l-4.3 7.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-firefox" viewBox="0 0 24 24">
+        <path d="M12 2.8c3.7 0 6.7 2 8.2 4.8-1-1-2.4-1.4-3.6-1-2.7.9-3.5 3.6-2.4 6 .8 1.8.3 4.3-2.1 5.2-3 1.1-5.7-.7-6.6-3.3C4 10 6.4 5.1 12 2.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+        <path d="M20.2 7.6c.9 2.2.8 4.9-.2 7.1-1.6 3.5-5.1 5.7-9.2 5.4-3-.2-5.3-1.8-6.5-4 1.7 2 5 2.4 7.1.4 1.6-1.5 1.5-3.3 1.3-4.8 1.9.3 3.6-.3 4.8-1.7.9-1 1.2-2.1 1-3.4.5.3.9.6 1.7 1Z" fill="currentColor" opacity=".88" />
+      </symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24">
+        <path d="m12 3 9 4.7-9 4.7-9-4.7L12 3Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" />
+        <path d="m4.4 11.8 7.6 4 7.6-4M4.4 15.8l7.6 4 7.6-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="i-browser" viewBox="0 0 24 24">
+        <rect x="3" y="4.5" width="18" height="15" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.9" />
+        <path d="M3 9h18M6.5 6.8h.01M9.2 6.8h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        <path d="M9 13.2h6M9 16.2h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24">
+        <path d="M13 2.5 4.5 13.6h6L10.8 21.5 19.5 10h-6.3l-.2-7.5Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24">
+        <path d="M5 7h9M18 7h1M5 12h2M11 12h8M5 17h7M16 17h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        <circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.9" />
+        <circle cx="9" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.9" />
+        <circle cx="14" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.9" />
+      </symbol>
+      <symbol id="i-link" viewBox="0 0 24 24">
+        <path d="M10 13.8a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7L11.4 6.7M14 10.2a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.9" />
+        <path d="M12 7v5.3l3.4 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24">
+        <path d="M3 7.2A2.2 2.2 0 0 1 5.2 5h4l2 2.2h7.6A2.2 2.2 0 0 1 21 9.4v7.4a2.2 2.2 0 0 1-2.2 2.2H5.2A2.2 2.2 0 0 1 3 16.8V7.2Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="i-x" viewBox="0 0 24 24">
+        <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-arrow-right" viewBox="0 0 24 24">
+        <path d="M4 12h15m0 0-5.5-5.5M19 12l-5.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="i-arrow-up" viewBox="0 0 24 24">
+        <path d="M12 20V5m0 0-5.5 5.5M12 5l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+    </svg>
+
+    <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+
+    <header class="site-header" id="siteHeader">
+      <div class="container nav-wrap">
+        <a class="brand" href="#top" aria-label="Goliath Download Manager — home">
+          <img src="assets/brand/logo-mark.svg" alt="" width="34" height="34" />
+          <span class="brand-text">Goliath<small>Download Manager</small></span>
+        </a>
+
+        <nav class="nav-links" id="navLinks" aria-label="Primary navigation">
+          <a href="#features">Features</a>
+          <a href="#extensions">Extensions</a>
+          <a href="#download">Download</a>
+          <a href="#faq">FAQ</a>
+          <a
+            class="nav-github-mobile"
+            href="https://github.com/harrykaripidis/goliath-download-manager"
+            target="_blank"
+            rel="noopener"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#i-github" /></svg>
+            GitHub
+          </a>
+        </nav>
+
+        <div class="nav-actions">
+          <a
+            class="btn btn-ghost btn-sm nav-github"
+            href="https://github.com/harrykaripidis/goliath-download-manager"
+            target="_blank"
+            rel="noopener"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#i-github" /></svg>
+            <span>GitHub</span>
+          </a>
+
+          <div class="dropdown" data-dropdown>
+            <button
+              class="btn btn-primary btn-sm dropdown-toggle"
+              type="button"
+              aria-haspopup="true"
+              aria-expanded="false"
+            >
+              <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
+              <span>Download</span>
+              <svg class="icon icon-chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </button>
+            <div class="dropdown-menu dropdown-menu-right" role="menu">
+              <div class="dropdown-head">
+                Latest release · <span class="js-version">v1.1.2</span>
+              </div>
+              <a
+                class="dropdown-item js-asset"
+                data-asset="installer"
+                role="menuitem"
+                href="https://github.com/harrykaripidis/goliath-download-manager/releases/latest"
+                target="_blank"
+                rel="noopener"
+              >
+                <span class="di-icon"><svg class="icon" aria-hidden="true"><use href="#i-monitor" /></svg></span>
+                <span class="di-text"><strong>Setup installer</strong><small>Installs to Program Files · .exe</small></span>
+                <span class="di-meta js-asset-size" data-size-for="installer"></span>
+              </a>
+              <a
+                class="dropdown-item js-asset"
+                data-asset="portable"
+                role="menuitem"
+                href="https://github.com/harrykaripidis/goliath-download-manager/releases/latest"
+                target="_blank"
+                rel="noopener"
+              >
+                <span class="di-icon"><svg class="icon" aria-hidden="true"><use href="#i-package" /></svg></span>
+                <span class="di-text"><strong>Portable edition</strong><small>Extract and run · .zip</small></span>
+                <span class="di-meta js-asset-size" data-size-for="portable"></span>
+              </a>
+              <div class="dropdown-foot">
+                <span class="fetch-state" data-release-state>Fetching latest release…</span>
+              </div>
+            </div>
+          </div>
+
+          <button class="menu-toggle" id="menuToggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="navLinks">
+            <span></span><span></span><span></span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- HERO -->
+      <section class="hero" id="top">
+        <div class="hero-bg" aria-hidden="true">
+          <div class="orb orb-a"></div>
+          <div class="orb orb-b"></div>
+          <div class="orb orb-c"></div>
+          <div class="grid-overlay"></div>
+          <canvas id="heroCanvas"></canvas>
+        </div>
+
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow hero-anim" style="--d: 0.05s">
+              <span class="pulse-dot"></span>
+              Free &amp; open source
+              <span class="sep">·</span>
+              Windows 10/11 x64
+              <span class="sep">·</span>
+              <span class="js-version">v1.1.2</span>
+            </p>
+
+            <h1 class="hero-anim" style="--d: 0.12s">
+              Download<br />
+              <span class="grad-text">without limits.</span>
+            </h1>
+
+            <p class="hero-lead hero-anim" style="--d: 0.2s">
+              Goliath is a fast, modern download manager that pulls every file through dynamic
+              multi-threaded segments, captures downloads from your browser, and keeps your whole
+              queue in a beautifully clear workspace — in English and Greek.
+            </p>
+
+            <div class="hero-cta hero-anim" style="--d: 0.28s">
+              <div class="dropdown" data-dropdown>
+                <button
+                  class="btn btn-primary btn-lg dropdown-toggle"
+                  type="button"
+                  aria-haspopup="true"
+                  aria-expanded="false"
+                >
+                  <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
+                  <span>Download latest</span>
+                  <span class="btn-version js-version">v1.1.2</span>
+                  <svg class="icon icon-chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+                </button>
+                <div class="dropdown-menu" role="menu">
+                  <div class="dropdown-head">
+                    Latest release · <span class="js-version">v1.1.2</span>
+                    <span class="js-release-date"></span>
+                  </div>
+                  <a
+                    class="dropdown-item js-asset"
+                    data-asset="installer"
+                    role="menuitem"
+                    href="https://github.com/harrykaripidis/goliath-download-manager/releases/latest"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    <span class="di-icon"><svg class="icon" aria-hidden="true"><use href="#i-monitor" /></svg></span>
+                    <span class="di-text"><strong>Setup installer</strong><small>Installs to Program Files · .exe</small></span>
+                    <span class="di-meta js-asset-size" data-size-for="installer"></span>
+                  </a>
+                  <a
+                    class="dropdown-item js-asset"
+                    data-asset="portable"
+                    role="menuitem"
+                    href="https://github.com/harrykaripidis/goliath-download-manager/releases/latest"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    <span class="di-icon"><svg class="icon" aria-hidden="true"><use href="#i-package" /></svg></span>
+                    <span class="di-text"><strong>Portable edition</strong><small>Extract and run anywhere · .zip</small></span>
+                    <span class="di-meta js-asset-size" data-size-for="portable"></span>
+                  </a>
+                  <div class="dropdown-foot">
+                    <span class="fetch-state" data-release-state>Fetching latest release…</span>
+                    <a href="https://github.com/harrykaripidis/goliath-download-manager/releases" target="_blank" rel="noopener">All releases →</a>
+                  </div>
+                </div>
+              </div>
+
+              <div class="dropdown" data-dropdown>
+                <button
+                  class="btn btn-secondary btn-lg dropdown-toggle"
+                  type="button"
+                  aria-haspopup="true"
+                  aria-expanded="false"
+                >
+                  <svg class="icon" aria-hidden="true"><use href="#i-browser" /></svg>
+                  <span>Download extensions</span>
+                  <svg class="icon icon-chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+                </button>
+                <div class="dropdown-menu" role="menu">
+                  <div class="dropdown-head">
+                    Browser extensions · <span class="js-version">v1.1.2</span>
+                  </div>
+                  <a
+                    class="dropdown-item js-asset"
+                    data-asset="chrome"
+                    role="menuitem"
+                    href="https://github.com/harrykaripidis/goliath-download-manager/releases/latest"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    <span class="di-icon"><svg class="icon" aria-hidden="true"><use href="#i-chrome" /></svg></span>
+                    <span class="di-text"><strong>Chrome, Edge &amp; Chromium</strong><small>Extension .zip · load unpacked</small></span>
+                    <span class="di-meta js-asset-size" data-size-for="chrome"></span>
+                  </a>
+                  <a
+                    class="dropdown-item js-asset"
+                    data-asset="firefox"
+                    role="menuitem"
+                    href="https://github.com/harrykaripidis/goliath-download-manager/releases/latest"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    <span class="di-icon"><svg class="icon" aria-hidden="true"><use href="#i-firefox" /></svg></span>
+                    <span class="di-text"><strong>Firefox</strong><small>Add-on .xpi · temporary/signed</small></span>
+                    <span class="di-meta js-asset-size" data-size-for="firefox"></span>
+                  </a>
+                  <div class="dropdown-foot">
+                    <span class="fetch-state" data-release-state>Fetching latest release…</span>
+                    <a href="#extensions">Setup guide →</a>
+                  </div>
+                </div>
+              </div>
+
+              <a
+                class="btn btn-ghost btn-lg"
+                href="https://github.com/harrykaripidis/goliath-download-manager"
+                target="_blank"
+                rel="noopener"
+              >
+                <svg class="icon" aria-hidden="true"><use href="#i-github" /></svg>
+                <span>GitHub</span>
+              </a>
+            </div>
+
+            <ul class="hero-trust hero-anim" style="--d: 0.36s">
+              <li><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg> MIT licensed</li>
+              <li><svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg> SHA-256 verified updates</li>
+              <li><svg class="icon" aria-hidden="true"><use href="#i-globe" /></svg> English &amp; Ελληνικά</li>
+            </ul>
+          </div>
+
+          <div class="hero-visual hero-anim" style="--d: 0.25s">
+            <div class="shot-frame hero-shot" data-tilt>
+              <div class="shot-glare" aria-hidden="true"></div>
+              <img
+                src="assets/screenshots/main.png"
+                alt="Goliath Download Manager showing active downloads, the bottom Connections file map and status dock"
+                width="1296"
+                height="896"
+                fetchpriority="high"
+                data-lightbox
+                data-caption="All downloads with the live Connections dock and File map"
+              />
+            </div>
+            <div class="float-chip chip-1">
+              <span class="chip-ico"><svg class="icon" aria-hidden="true"><use href="#i-layers" /></svg></span>
+              <span><strong>32 connections</strong><small>dynamic segments</small></span>
+            </div>
+            <div class="float-chip chip-2">
+              <span class="chip-ico cyan"><svg class="icon" aria-hidden="true"><use href="#i-browser" /></svg></span>
+              <span><strong>Browser capture</strong><small>Chrome, Edge &amp; Firefox</small></span>
+            </div>
+            <div class="float-chip chip-3">
+              <span class="chip-ico violet"><svg class="icon" aria-hidden="true"><use href="#i-globe" /></svg></span>
+              <span><strong>English · Ελληνικά</strong><small>instant switching</small></span>
+            </div>
+          </div>
+        </div>
+
+        <a class="scroll-cue" href="#stats" aria-label="Scroll to highlights">
+          <span class="mouse"><span></span></span>
+          <em>Scroll to explore</em>
+        </a>
+      </section>
+
+      <!-- STATS -->
+      <section class="stats" id="stats" aria-label="Highlights">
+        <div class="container stats-grid">
+          <div class="stat reveal">
+            <strong><span data-count="32">32</span></strong>
+            <span>connections per download</span>
+          </div>
+          <div class="stat reveal" style="--delay: 80ms">
+            <strong><span data-count="7">7</span>+</strong>
+            <span>smart categories &amp; custom rules</span>
+          </div>
+          <div class="stat reveal" style="--delay: 160ms">
+            <strong><span data-count="2">2</span></strong>
+            <span>languages · dark &amp; light themes</span>
+          </div>
+          <div class="stat reveal" style="--delay: 240ms">
+            <strong><span data-count="100">100</span>%</strong>
+            <span>local, private, no telemetry</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- FEATURES -->
+      <section class="section features" id="features">
+        <div class="container">
+          <div class="section-head center reveal">
+            <span class="kicker">Why Goliath</span>
+            <h2>Big speed. Clean control.</h2>
+            <p>
+              Everything you expect from a power-user download manager, arranged in a workspace
+              that stays out of your way.
+            </p>
+          </div>
+
+          <!-- 01 · image left -->
+          <article class="feature-row reveal">
+            <div class="feature-visual">
+              <div class="shot-frame" data-tilt>
+                <img
+                  src="assets/screenshots/detail.png"
+                  alt="Goliath detail panel with live statistics and the bottom Connections File map"
+                  width="1296"
+                  height="896"
+                  loading="lazy"
+                  data-lightbox
+                  data-caption="Details panel with live stats and the colored Connections File map"
+                />
+              </div>
+              <span class="visual-tag"><i></i> Live segment map</span>
+            </div>
+            <div class="feature-copy">
+              <span class="feature-num">01</span>
+              <h3>Speed that adapts</h3>
+              <p>
+                Goliath splits every file into dynamic segments and puts idle workers to work on the
+                slowest ranges. No more waiting on one sluggish connection while the others sit
+                still.
+              </p>
+              <ul class="check-list">
+                <li>Dynamic work-stealing segmentation, up to <strong>32 connections</strong></li>
+                <li>Resume that validates size, ETag and Last-Modified first</li>
+                <li>Global and per-download speed limits, applied live</li>
+                <li>Sparse partial files — disk usage grows only as data arrives</li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- 02 · image right -->
+          <article class="feature-row is-reversed reveal">
+            <div class="feature-visual">
+              <div class="shot-frame" data-tilt>
+                <img
+                  src="assets/screenshots/confirm.png"
+                  alt="Goliath Download file confirmation dialog with save location, category and note options"
+                  width="1296"
+                  height="896"
+                  loading="lazy"
+                  data-lightbox
+                  data-caption="The Download file dialog: review size, destination, category and notes first"
+                />
+              </div>
+              <span class="visual-tag"><i></i> Download file dialog</span>
+            </div>
+            <div class="feature-copy">
+              <span class="feature-num">02</span>
+              <h3>Download on your terms</h3>
+              <p>
+                Nothing starts behind your back. A compact dialog shows the file’s name, size,
+                host, free space and whether it can resume — then lets you decide where it goes and
+                when it begins.
+              </p>
+              <ul class="check-list">
+                <li><strong>Start download</strong>, <strong>Download later</strong> or cancel</li>
+                <li>Pick the folder, category, or put it in its own folder</li>
+                <li>Remember a folder per category for next time</li>
+                <li>Optional note shown right in your download list</li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- 03 · image left -->
+          <article class="feature-row reveal">
+            <div class="feature-visual">
+              <div class="shot-frame" data-tilt>
+                <img
+                  src="assets/screenshots/extensions.png"
+                  alt="Goliath browser extensions setup screen with Chrome and Firefox integration"
+                  width="1296"
+                  height="896"
+                  loading="lazy"
+                  data-lightbox
+                  data-caption="The built-in browser integration installer for Chrome, Edge and Firefox"
+                />
+              </div>
+              <span class="visual-tag"><i></i> Native browser bridge</span>
+            </div>
+            <div class="feature-copy">
+              <span class="feature-num">03</span>
+              <h3>Your browser, connected</h3>
+              <p>
+                Goliath’s Chrome/Edge and Firefox extensions capture downloads from the browser and
+                hand them straight to the app — cookies, referrer and all — so even authenticated
+                files arrive at full speed.
+              </p>
+              <ul class="check-list">
+                <li>One-click integration setup registers the native host automatically</li>
+                <li>Detects downloadable responses and suggests them to Link Grabber</li>
+                <li>Context menu handoff on links, images, video and audio</li>
+                <li>Zero remote servers: everything talks over localhost</li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- 04 · image right -->
+          <article class="feature-row is-reversed reveal">
+            <div class="feature-visual">
+              <div class="shot-frame" data-tilt>
+                <img
+                  src="assets/screenshots/grabber.png"
+                  alt="Goliath Link Grabber inbox with links collected from the clipboard and browser"
+                  width="1296"
+                  height="896"
+                  loading="lazy"
+                  data-lightbox
+                  data-caption="Link Grabber collects clipboard links and browser suggestions in one inbox"
+                />
+              </div>
+              <span class="visual-tag"><i></i> Link Grabber</span>
+            </div>
+            <div class="feature-copy">
+              <span class="feature-num">04</span>
+              <h3>Catch every link</h3>
+              <p>
+                Copy a link and it lands in Link Grabber. Browse a page and Goliath quietly catches
+                downloadable files from network traffic. Review the list, pick a category, and
+                download when you’re ready.
+              </p>
+              <ul class="check-list">
+                <li>Clipboard monitoring with optional auto-start</li>
+                <li>Batch URL paste and .txt list import</li>
+                <li>Smart categories: Compressed, Programs, Documents, Videos, Audio, Images</li>
+                <li>Custom rules by extension, domain or keyword — plus manual override</li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- 05 · image left -->
+          <article class="feature-row reveal">
+            <div class="feature-visual has-inset">
+              <div class="shot-frame" data-tilt>
+                <img
+                  src="assets/screenshots/settings.png"
+                  alt="Goliath settings with language, theme, downloads, category folders and rules"
+                  width="1296"
+                  height="896"
+                  loading="lazy"
+                  data-lightbox
+                  data-caption="Settings for language, theme, folders, rules, limits and integration"
+                />
+              </div>
+              <div class="inset-frame" aria-hidden="true">
+                <img src="assets/screenshots/light.png" alt="" width="1296" height="896" loading="lazy" />
+              </div>
+              <span class="visual-tag"><i></i> Dark &amp; light</span>
+            </div>
+            <div class="feature-copy">
+              <span class="feature-num">05</span>
+              <h3>Make Goliath yours</h3>
+              <p>
+                Switch instantly between English and Greek, dark and light themes, and tune every
+                detail from speed limits to folder rules. Your queue, history and settings survive
+                restarts and updates.
+              </p>
+              <ul class="check-list">
+                <li>Full English &amp; Greek (Ελληνικά) interface, switched live</li>
+                <li>Custom category folders and per-category remembered paths</li>
+                <li>Concurrency, connections, chunk size and bandwidth controls</li>
+                <li>System tray, close-to-tray and crash-safe automatic resume</li>
+              </ul>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- EXTENSIONS -->
+      <section class="section extensions-band" id="extensions">
+        <div class="container">
+          <div class="section-head center reveal">
+            <span class="kicker">Browser extensions</span>
+            <h2>Take Goliath into your browser.</h2>
+            <p>
+              Download the extension for your browser straight from the latest GitHub release, then
+              let Goliath register its native helper.
+            </p>
+          </div>
+
+          <div class="ext-grid">
+            <article class="ext-card reveal">
+              <div class="ext-head">
+                <span class="ext-icon chrome"><svg class="icon" aria-hidden="true"><use href="#i-chrome" /></svg></span>
+                <div>
+                  <h3>Chrome, Edge &amp; Chromium</h3>
+                  <p>Manifest V3 extension · unpacked developer build</p>
+                </div>
+              </div>
+              <ol class="ext-steps">
+                <li>In Goliath, open <strong>Extensions → Install browser integration</strong>.</li>
+                <li>Open <code>chrome://extensions</code> (or <code>edge://extensions</code>) and enable <strong>Developer mode</strong>.</li>
+                <li>Choose <strong>Load unpacked</strong> and select the extracted <code>extensions/chrome</code> folder — or unzip the download below.</li>
+              </ol>
+              <div class="ext-action">
+                <a
+                  class="btn btn-secondary js-asset"
+                  data-asset="chrome"
+                  href="https://github.com/harrykaripidis/goliath-download-manager/releases/latest"
+                  target="_blank"
+                  rel="noopener"
+                >
+                  <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
+                  <span>Download Chrome extension</span>
+                  <span class="btn-meta js-asset-size" data-size-for="chrome"></span>
+                </a>
+                <span class="ext-file js-asset-name" data-name-for="chrome">goliath-chrome.zip</span>
+              </div>
+            </article>
+
+            <article class="ext-card reveal" style="--delay: 100ms">
+              <div class="ext-head">
+                <span class="ext-icon firefox"><svg class="icon" aria-hidden="true"><use href="#i-firefox" /></svg></span>
+                <div>
+                  <h3>Firefox 115+</h3>
+                  <p>Manifest V3 add-on · temporary load or signed XPI</p>
+                </div>
+              </div>
+              <ol class="ext-steps">
+                <li>In Goliath, open <strong>Extensions → Install browser integration</strong>.</li>
+                <li>Open <code>about:debugging#/runtime/this-firefox</code> and choose <strong>Load Temporary Add-on…</strong>.</li>
+                <li>Pick <code>manifest.json</code> from the extracted <code>extensions/firefox</code> folder — or open the downloaded <code>.xpi</code>.</li>
+              </ol>
+              <div class="ext-action">
+                <a
+                  class="btn btn-secondary js-asset"
+                  data-asset="firefox"
+                  href="https://github.com/harrykaripidis/goliath-download-manager/releases/latest"
+                  target="_blank"
+                  rel="noopener"
+                >
+                  <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
+                  <span>Download Firefox add-on</span>
+                  <span class="btn-meta js-asset-size" data-size-for="firefox"></span>
+                </a>
+                <span class="ext-file js-asset-name" data-name-for="firefox">goliath-firefox.xpi</span>
+              </div>
+            </article>
+          </div>
+
+          <p class="ext-note reveal">
+            <svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg>
+            <span>
+              The extensions only talk to Goliath on <code>127.0.0.1</code>. Temporary Firefox
+              add-ons are removed when Firefox restarts; signed builds from Mozilla Add-ons stay
+              installed. Chrome unpacked extensions show the standard developer-mode notice.
+            </span>
+          </p>
+        </div>
+      </section>
+
+      <!-- DOWNLOAD CTA -->
+      <section class="section download-section" id="download">
+        <div class="container">
+          <div class="cta-card reveal">
+            <div class="cta-glow" aria-hidden="true"></div>
+            <img class="cta-mark" src="assets/brand/logo-mark.svg" alt="" width="64" height="64" />
+            <span class="kicker">Get Goliath</span>
+            <h2>Ready to download <span class="grad-text">without limits?</span></h2>
+            <p>
+              Grab the latest release for Windows 10/11. Choose the installer for a classic
+              Program Files setup, or the portable ZIP to run it from anywhere.
+            </p>
+            <div class="hero-cta center">
+              <div class="dropdown" data-dropdown>
+                <button
+                  class="btn btn-primary btn-lg dropdown-toggle"
+                  type="button"
+                  aria-haspopup="true"
+                  aria-expanded="false"
+                >
+                  <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
+                  <span>Download latest</span>
+                  <span class="btn-version js-version">v1.1.2</span>
+                  <svg class="icon icon-chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+                </button>
+                <div class="dropdown-menu" role="menu">
+                  <div class="dropdown-head">
+                    Latest release · <span class="js-version">v1.1.2</span>
+                  </div>
+                  <a
+                    class="dropdown-item js-asset"
+                    data-asset="installer"
+                    role="menuitem"
+                    href="https://github.com/harrykaripidis/goliath-download-manager/releases/latest"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    <span class="di-icon"><svg class="icon" aria-hidden="true"><use href="#i-monitor" /></svg></span>
+                    <span class="di-text"><strong>Setup installer</strong><small>Installs to Program Files · .exe</small></span>
+                    <span class="di-meta js-asset-size" data-size-for="installer"></span>
+                  </a>
+                  <a
+                    class="dropdown-item js-asset"
+                    data-asset="portable"
+                    role="menuitem"
+                    href="https://github.com/harrykaripidis/goliath-download-manager/releases/latest"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    <span class="di-icon"><svg class="icon" aria-hidden="true"><use href="#i-package" /></svg></span>
+                    <span class="di-text"><strong>Portable edition</strong><small>Extract and run anywhere · .zip</small></span>
+                    <span class="di-meta js-asset-size" data-size-for="portable"></span>
+                  </a>
+                  <div class="dropdown-foot">
+                    <span class="fetch-state" data-release-state>Fetching latest release…</span>
+                    <a href="https://github.com/harrykaripidis/goliath-download-manager/releases" target="_blank" rel="noopener">All releases →</a>
+                  </div>
+                </div>
+              </div>
+              <a
+                class="btn btn-secondary btn-lg"
+                href="https://github.com/harrykaripidis/goliath-download-manager"
+                target="_blank"
+                rel="noopener"
+              >
+                <svg class="icon" aria-hidden="true"><use href="#i-github" /></svg>
+                <span>View source on GitHub</span>
+              </a>
+            </div>
+            <p class="cta-meta">
+              Latest <span class="js-version">v1.1.2</span> · Windows 10/11 x64 · MIT license ·
+              SHA-256 checksums published with every release
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- FAQ -->
+      <section class="section faq-section" id="faq">
+        <div class="container">
+          <div class="section-head center reveal">
+            <span class="kicker">Good to know</span>
+            <h2>Questions, answered.</h2>
+          </div>
+          <div class="faq-list">
+            <details class="faq-item reveal">
+              <summary>Is Goliath really free?<span class="faq-icon"></span></summary>
+              <div class="faq-body">
+                <p>
+                  Yes. Goliath is free and open source under the MIT license — no ads, no accounts,
+                  no telemetry and no paid tiers. You can inspect the code, open issues and build it
+                  yourself on GitHub.
+                </p>
+              </div>
+            </details>
+            <details class="faq-item reveal">
+              <summary>Setup installer or portable edition?<span class="faq-icon"></span></summary>
+              <div class="faq-body">
+                <p>
+                  The <strong>Setup installer</strong> installs Goliath for all users into
+                  <code>C:\Program Files\Goliath Download Manager</code> with Start Menu and
+                  uninstall entries. The <strong>Portable edition</strong> is a ZIP you extract
+                  anywhere and run without admin rights; add <code>portable.flag</code> (included)
+                  and updates replace its files in place. Both share settings in
+                  <code>%APPDATA%\GoliathDownloadManager</code>.
+                </p>
+              </div>
+            </details>
+            <details class="faq-item reveal">
+              <summary>How do the browser extensions work?<span class="faq-icon"></span></summary>
+              <div class="faq-body">
+                <p>
+                  Install the Chrome/Edge or Firefox extension, then open Goliath →
+                  <strong>Extensions → Install browser integration</strong>. That registers the
+                  native messaging host so download clicks and detected file links are handed to
+                  Goliath over a localhost bridge. Cookies and referrer can be forwarded for
+                  sign-in-protected downloads.
+                </p>
+              </div>
+            </details>
+            <details class="faq-item reveal">
+              <summary>Does Goliath update itself?<span class="faq-icon"></span></summary>
+              <div class="faq-body">
+                <p>
+                  Yes. Goliath checks <code>latest.json</code> from GitHub Releases, downloads the
+                  matching installer or portable ZIP in the background, verifies its SHA-256
+                  checksum, then installs and relaunches. Versions 1.1.1 and newer update
+                  automatically; 1.0.0 users need to install 1.1.1+ once manually.
+                </p>
+              </div>
+            </details>
+            <details class="faq-item reveal">
+              <summary>What are the system requirements?<span class="faq-icon"></span></summary>
+              <div class="faq-body">
+                <p>
+                  Windows 10 or Windows 11 (x64) with the Microsoft Edge WebView2 runtime, which is
+                  already included in current Windows versions. macOS and Linux builds are not
+                  officially packaged yet.
+                </p>
+              </div>
+            </details>
+            <details class="faq-item reveal">
+              <summary>Where is my data stored?<span class="faq-icon"></span></summary>
+              <div class="faq-body">
+                <p>
+                  Queue state, settings and history live in
+                  <code>%APPDATA%\GoliathDownloadManager\goliath.db</code>. Files are saved in the
+                  download folder you choose (with optional category subfolders), and partial files
+                  stay beside them until complete. Nothing is uploaded to us. Read the
+                  <a href="https://github.com/harrykaripidis/goliath-download-manager/blob/main/PRIVACY.md" target="_blank" rel="noopener">privacy policy</a>.
+                </p>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="#top" aria-label="Goliath Download Manager — back to top">
+            <img src="assets/brand/logo-mark.svg" alt="" width="34" height="34" />
+            <span class="brand-text">Goliath<small>Download Manager</small></span>
+          </a>
+          <p>Fast, modern, multi-threaded downloading for Windows. Free and open source.</p>
+        </div>
+        <div class="footer-col">
+          <h4>Product</h4>
+          <a href="#features">Features</a>
+          <a href="#extensions">Browser extensions</a>
+          <a href="#download">Download</a>
+          <a href="https://github.com/harrykaripidis/goliath-download-manager/releases" target="_blank" rel="noopener">All releases</a>
+        </div>
+        <div class="footer-col">
+          <h4>Project</h4>
+          <a href="https://github.com/harrykaripidis/goliath-download-manager" target="_blank" rel="noopener">GitHub repository</a>
+          <a href="https://github.com/harrykaripidis/goliath-download-manager/blob/main/PRIVACY.md" target="_blank" rel="noopener">Privacy policy</a>
+          <a href="https://github.com/harrykaripidis/goliath-download-manager/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+          <a href="https://github.com/harrykaripidis/goliath-download-manager/issues" target="_blank" rel="noopener">Report an issue</a>
+        </div>
+        <div class="footer-col">
+          <h4>Built with</h4>
+          <span>Rust · Tauri 2 · React · TypeScript</span>
+          <span>Tokio · reqwest · SQLite · axum</span>
+          <span class="footer-version">Latest <span class="js-version">v1.1.2</span></span>
+        </div>
+      </div>
+      <div class="container footer-bottom">
+        <span>© 2027 Harris Karipidis. Goliath Download Manager is open source under the MIT license.</span>
+        <span class="footer-links">
+          <a href="https://github.com/harrykaripidis/goliath-download-manager" target="_blank" rel="noopener" aria-label="Goliath on GitHub">
+            <svg class="icon" aria-hidden="true"><use href="#i-github" /></svg> GitHub
+          </a>
+        </span>
+      </div>
+    </footer>
+
+    <button class="to-top" id="toTop" type="button" aria-label="Back to top">
+      <svg class="icon" aria-hidden="true"><use href="#i-arrow-up" /></svg>
+    </button>
+
+    <!-- Lightbox -->
+    <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview" hidden>
+      <button class="lightbox-close" id="lightboxClose" type="button" aria-label="Close preview">
+        <svg class="icon" aria-hidden="true"><use href="#i-x" /></svg>
+      </button>
+      <figure class="lightbox-figure">
+        <img id="lightboxImg" src="" alt="" />
+        <figcaption id="lightboxCaption"></figcaption>
+      </figure>
+    </div>
+  </body>
+</html>
