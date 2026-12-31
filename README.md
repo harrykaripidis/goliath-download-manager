@@ -11,6 +11,7 @@
 <p align="center">
   <a href="https://github.com/harrykaripidis/goliath-download-manager/actions/workflows/ci.yml"><img src="https://github.com/harrykaripidis/goliath-download-manager/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status" /></a>
   <a href="https://github.com/harrykaripidis/goliath-download-manager/releases/latest"><img src="https://img.shields.io/github/v/release/harrykaripidis/goliath-download-manager?display_name=tag&sort=semver" alt="Latest release" /></a>
+  <a href="https://goliath-download-manager.vercel.app"><img src="https://img.shields.io/badge/website-goliath--download--manager.vercel.app-4F7CFF.svg" alt="Website" /></a>
   <img src="https://img.shields.io/badge/license-MIT-22D3EE.svg" alt="MIT License" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-4F7CFF.svg" alt="Platform: Windows 10/11 x64" />
   <img src="https://img.shields.io/badge/Tauri-2.x-24C8DB.svg" alt="Tauri 2" />
