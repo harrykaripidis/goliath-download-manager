@@ -251,7 +251,10 @@
   function handOffDownload(options) {
     var started = Date.now();
     var url = options.url;
-    var filename = options.filename || D.guessFilename(url, null);
+    // A filename is optional: when omitted, Goliath's probe picks the name
+    // from Content-Disposition, then the URL path, then the MIME type.
+    var filename = typeof options.filename === "string" ? D.cleanFilename(options.filename) : "";
+    var displayName = D.cleanFilename(options.displayFilename) || filename || D.guessFilename(url, null);
     var pageUrl = D.isHttpUrl(options.pageUrl) ? options.pageUrl : "";
     var referrer = D.isHttpUrl(options.referrer) ? options.referrer : pageUrl;
     var cookiesPromise = options.cookies !== undefined ? Promise.resolve(options.cookies) : cookiesForUrl(url);
@@ -259,9 +262,11 @@
     return cookiesPromise.then(function (cookies) {
       var payload = {
         url: url,
-        filename: filename,
         userAgent: USER_AGENT
       };
+      if (filename) {
+        payload.filename = filename;
+      }
       if (referrer) {
         payload.referrer = referrer;
       }
@@ -288,7 +293,7 @@
       return recordHandoff({
         kind: options.kind || "download",
         url: url,
-        filename: (download && download.filename) || filename,
+        filename: (download && download.filename) || displayName,
         status: status,
         detail: detail,
         error: null,
@@ -307,7 +312,7 @@
       return recordHandoff({
         kind: options.kind || "download",
         url: url,
-        filename: filename,
+        filename: displayName,
         status: "failed",
         detail: detail,
         error: code,
@@ -353,7 +358,12 @@
       capturedDedupe.record(item.url);
 
       var pageUrl = D.isHttpUrl(item.referrer) ? item.referrer : "";
-      var filename = C.basenameFromPath(item.filename) || D.guessFilename(url, null);
+      // Only trust the browser's name when it isn't derived from the final URL
+      // or a temporary placeholder. Redirect chains (e.g. GitHub release assets)
+      // can temporarily name the download after a UUID; omitting it lets Goliath
+      // resolve the real filename from Content-Disposition.
+      var filename = D.trustedBrowserFilename(item.filename, url);
+      var displayFilename = filename || (D.isHttpUrl(item.url) ? D.guessFilename(item.url, null) : D.guessFilename(url, null));
       var mimeType = typeof item.mime === "string" ? item.mime : "";
       var size = typeof item.totalBytes === "number" && item.totalBytes > 0 ? item.totalBytes : 0;
 
@@ -361,6 +371,7 @@
         return handOffDownload({
           url: url,
           filename: filename,
+          displayFilename: displayFilename,
           referrer: pageUrl,
           pageUrl: pageUrl,
           mimeType: mimeType,

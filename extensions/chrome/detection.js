@@ -354,6 +354,48 @@
     return STREAMING_EXTENSIONS.has(getUrlExtension(url));
   }
 
+  /** Decoded basename of a URL's path (query/hash ignored), or "". */
+  function urlPathBasename(url) {
+    if (typeof url !== "string" || !url) {
+      return "";
+    }
+    try {
+      var pathname = new URL(url).pathname || "";
+      var segment = pathname.slice(pathname.lastIndexOf("/") + 1);
+      return cleanFilename(decodePercent(segment));
+    } catch (err) {
+      return "";
+    }
+  }
+
+  /**
+   * Decide whether a filename reported by the browser's downloads API is
+   * trustworthy enough to send to Goliath as a locked name.
+   *
+   * Browsers can initially name a download after the final URL path (for
+   * example GitHub's release-assets UUID) before applying Content-Disposition.
+   * Sending that name would override the real server filename, so URL-derived
+   * names, UUID placeholders and in-progress temp names are ignored and
+   * Goliath's own probe resolves the filename from Content-Disposition.
+   */
+  function trustedBrowserFilename(browserFilename, finalUrl) {
+    var name = cleanFilename(browserFilename);
+    if (!name) {
+      return null;
+    }
+    if (/\.crdownload$/i.test(name) || /^Unconfirmed \d+/i.test(name)) {
+      return null;
+    }
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(name)) {
+      return null;
+    }
+    var fromUrl = urlPathBasename(finalUrl);
+    if (fromUrl && name.toLowerCase() === fromUrl.toLowerCase()) {
+      return null;
+    }
+    return name;
+  }
+
   /**
    * Guess a download filename from Content-Disposition (preferred) or the URL path.
    * Always returns a non-empty, path-free name.
@@ -577,6 +619,8 @@
     parseContentRange: parseContentRange,
     parseContentDisposition: parseContentDisposition,
     cleanFilename: cleanFilename,
+    urlPathBasename: urlPathBasename,
+    trustedBrowserFilename: trustedBrowserFilename,
     getUrlExtension: getUrlExtension,
     guessFilename: guessFilename,
     isStreamingUrl: isStreamingUrl,

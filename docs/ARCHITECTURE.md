@@ -1,6 +1,6 @@
 # Architecture
 
-> Goliath Download Manager 1.1.2 — how the pieces fit together.
+> Goliath Download Manager 1.1.3 — how the pieces fit together.
 > The contracts in [`docs/SPEC.md`](SPEC.md) remain the source of truth; this document explains how they are implemented and why.
 
 ## 1. Overview
@@ -220,9 +220,9 @@ Events are backend-initiated pushes: `downloads://updated` (full list, immediate
 ### Bridge server (inside the app)
 
 1. On startup the backend binds axum to `127.0.0.1:0` (ephemeral port, loopback only) and generates a random bearer token (two concatenated UUIDv4s, hex). Port binding failures are logged and non-fatal.
-2. It atomically writes `bridge.json` to the data directory: `{ "port": 47123, "token": "<hex>", "pid": 1234, "version": "1.1.2", "app": "goliath" }`. Stale files from earlier runs are overwritten; the file is removed on clean exit.
+2. It atomically writes `bridge.json` to the data directory: `{ "port": 47123, "token": "<hex>", "pid": 1234, "version": "1.1.3", "app": "goliath" }`. Stale files from earlier runs are overwritten; the file is removed on clean exit.
 3. Routes:
-   - `GET /v1/health` → `{ "ok": true, "app": "goliath", "version": "1.1.2" }` (no auth; harmless liveness check).
+   - `GET /v1/health` → `{ "ok": true, "app": "goliath", "version": "1.1.3" }` (no auth; harmless liveness check).
    - `POST /v1/bridge` (requires `Authorization: Bearer <token>`) with body `{ "id": "optional", "type": "ping" | "download" | "suggest", "payload": { ... } }`.
      - `ping` → capabilities: app, version, `captureEnabled`, `autoStart`.
      - `download` → respects `browserCaptureEnabled`, deduplicates URLs already queued/downloading/paused, creates a `source = "browser"` download (auto category, sanitized payload filename, stored cookies/referrer/UA) starting immediately or paused according to `browserCaptureAutoStart`.

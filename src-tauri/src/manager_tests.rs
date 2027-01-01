@@ -1986,6 +1986,26 @@ async fn prepare_download_confirmation_probes_and_falls_back() {
     assert_eq!(details_b.mime_type.as_deref(), Some("application/zip"));
     assert_eq!(details_b.size, data.len() as u64);
 
+    // 2b. Browser-supplied UUID placeholder (old extension + GitHub release-assets
+    // redirect) is dropped so Content-Disposition provides the real filename.
+    let uuid = "81fd25fd-a56b-491c-a434-ad50bca8a769";
+    let pending_uuid = created_pending(env.manager.add_pending_browser_download(
+        PendingDownloadInput {
+            url: server.url(&format!("/{uuid}")),
+            filename: Some(uuid.into()),
+            ..Default::default()
+        },
+    ));
+    assert_eq!(env.manager.get_pending(&pending_uuid.id).unwrap().filename, None);
+    let details_uuid = env
+        .manager
+        .prepare_download_confirmation(&pending_uuid.id)
+        .await
+        .unwrap();
+    assert_eq!(details_uuid.filename, "probe-name.zip");
+    assert_eq!(details_uuid.category, Category::Compressed);
+    assert_eq!(details_uuid.mime_type.as_deref(), Some("application/zip"));
+
     // 3. Failing server (HTTP 503 on probe) → graceful fallback to pending metadata + URL basename.
     let mut failing = MockState::new(pattern_data(16 * 1024, 1));
     failing.fail_first_requests = 1_000;

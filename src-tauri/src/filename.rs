@@ -163,6 +163,50 @@ pub fn filename_from_url(url_str: &str) -> String {
     }
 }
 
+fn is_uuid_like(value: &str) -> bool {
+    let groups: Vec<&str> = value.split('-').collect();
+    const LENGTHS: [usize; 5] = [8, 4, 4, 4, 12];
+    groups.len() == LENGTHS.len()
+        && groups
+            .iter()
+            .zip(LENGTHS)
+            .all(|(group, len)| group.len() == len && group.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+fn is_unconfirmed_temp_name(lower: &str) -> bool {
+    let Some(rest) = lower.strip_prefix("unconfirmed ") else {
+        return false;
+    };
+    let rest = rest.strip_suffix(".crdownload").unwrap_or(rest);
+    !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit())
+}
+
+/// True for browser-supplied names that come from a redirect/URL placeholder
+/// or an in-progress temp file rather than from Content-Disposition.
+///
+/// Chrome can initially name a download after the final URL path (for example
+/// GitHub release assets: `release-assets.githubusercontent.com/.../<uuid>`)
+/// before applying the response headers. Treating that as a locked filename
+/// would hide the real filename, so the pending-download path drops it and
+/// lets the probe resolve the name from Content-Disposition.
+pub fn is_untrusted_browser_filename(name: &str, url: &str) -> bool {
+    let cleaned = sanitize_filename(name);
+    let lower = cleaned.to_ascii_lowercase();
+    if lower.ends_with(".crdownload") || is_unconfirmed_temp_name(&lower) {
+        return true;
+    }
+    if split_name_ext(&cleaned).1.is_empty() && is_uuid_like(&cleaned) {
+        return true;
+    }
+    if let Some(base) = url_basename(url) {
+        let base = sanitize_filename(&base);
+        if split_name_ext(&base).1.is_empty() && base.eq_ignore_ascii_case(&cleaned) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Guess `download.<ext>` from a MIME type when the URL has no usable basename.
 pub fn guess_filename_from_mime(mime: &str) -> Option<String> {
     let base = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
@@ -383,6 +427,52 @@ pub fn parse_content_length(value: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_untrusted_browser_filenames() {
+        let uuid = "81fd25fd-a56b-491c-a434-ad50bca8a769";
+        let release_url = format!(
+            "https://release-assets.githubusercontent.com/github-production-release-asset/1519827260/{uuid}?sp=r"
+        );
+        assert!(is_untrusted_browser_filename(uuid, &release_url));
+        assert!(is_untrusted_browser_filename(
+            &format!("C:\\Users\\Me\\Downloads\\{uuid}"),
+            "https://example.com/other"
+        ));
+        assert!(is_untrusted_browser_filename(
+            "archive.zip.crdownload",
+            "https://example.com/archive.zip"
+        ));
+        assert!(is_untrusted_browser_filename(
+            "Unconfirmed 123456.crdownload",
+            "https://example.com/archive.zip"
+        ));
+        assert!(is_untrusted_browser_filename(
+            "Unconfirmed 123456",
+            "https://example.com/archive.zip"
+        ));
+        assert!(is_untrusted_browser_filename(
+            "opaque-id",
+            "https://example.com/opaque-id"
+        ));
+        // Real names, URL basenames with an extension, and real download-attribute names are trusted.
+        assert!(!is_untrusted_browser_filename(
+            "archive.zip",
+            "https://example.com/archive.zip"
+        ));
+        assert!(!is_untrusted_browser_filename(
+            "goliath-chrome-1.1.3.zip",
+            "https://release-assets.githubusercontent.com/x/81fd25fd-a56b-491c-a434-ad50bca8a769"
+        ));
+        assert!(!is_untrusted_browser_filename(
+            "my:custom?.exe",
+            "https://example.com/download"
+        ));
+        assert!(!is_untrusted_browser_filename(
+            "GoliathDownloadManager-1.1.3-Setup-x64.exe",
+            "https://release-assets.githubusercontent.com/x/81fd25fd-a56b-491c-a434-ad50bca8a769"
+        ));
+    }
 
     #[test]
     fn splits_name_and_extension() {

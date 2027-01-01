@@ -22,21 +22,21 @@ https://github.com/harrykaripidis/goliath-download-manager/releases/latest/downl
 
 ```json
 {
-  "version": "1.1.2",
+  "version": "1.1.3",
   "notes": "Release notes...",
   "pub_date": "2026-12-31T12:00:00Z",
   "assets": {
     "installer": {
-      "url": "https://github.com/harrykaripidis/goliath-download-manager/releases/download/v1.1.2/GoliathDownloadManager-1.1.2-Setup-x64.exe",
+      "url": "https://github.com/harrykaripidis/goliath-download-manager/releases/download/v1.1.3/GoliathDownloadManager-1.1.3-Setup-x64.exe",
       "sha256": "<64 lowercase hex characters>",
       "size": 12345678,
-      "filename": "GoliathDownloadManager-1.1.2-Setup-x64.exe"
+      "filename": "GoliathDownloadManager-1.1.3-Setup-x64.exe"
     },
     "portable": {
-      "url": "https://github.com/harrykaripidis/goliath-download-manager/releases/download/v1.1.2/GoliathDownloadManager-1.1.2-portable-x64.zip",
+      "url": "https://github.com/harrykaripidis/goliath-download-manager/releases/download/v1.1.3/GoliathDownloadManager-1.1.3-portable-x64.zip",
       "sha256": "<64 lowercase hex characters>",
       "size": 12345678,
-      "filename": "GoliathDownloadManager-1.1.2-portable-x64.zip"
+      "filename": "GoliathDownloadManager-1.1.3-portable-x64.zip"
     }
   }
 }
@@ -56,7 +56,7 @@ If the manifest is unreachable or invalid, the app reports a descriptive error (
 
 - **On startup:** when `autoCheckUpdates` is enabled (the default), the backend checks in the background after a short delay (~3 s) and emits `update://available` with the `UpdateInfo` if a newer version exists. **About & Updates** shows a banner/dot.
 - **On demand:** the frontend calls `check_for_update` when **About & Updates** opens and when you press **Check for updates**.
-- **Version comparison:** the manifest `version` and the running app version (`CARGO_PKG_VERSION`, `1.1.2`) are compared as semantic versions after stripping an optional leading `v`. An update is offered only when the manifest version is strictly newer.
+- **Version comparison:** the manifest `version` and the running app version (`CARGO_PKG_VERSION`, `1.1.3`) are compared as semantic versions after stripping an optional leading `v`. An update is offered only when the manifest version is strictly newer.
 - **Asset selection:** `check_for_update` keeps the selected `UpdateInfo` (`assetKind: "installer" | "portable"`) from `AppInfo.installMode`.
   - `installer` — no `portable.flag` next to the executable and the path does not contain `portable`; installed under `C:\Program Files\Goliath Download Manager`.
   - `portable` — a `portable.flag` file sits next to the executable, or the executable path contains `portable`.
@@ -99,8 +99,8 @@ Requirements for portable updates: the portable folder must be writable by the c
 ### Portable ZIP layout (updater contract)
 
 ```text
-GoliathDownloadManager-1.1.2-portable-x64.zip
-└── GoliathDownloadManager-1.1.2-portable-x64/
+GoliathDownloadManager-1.1.3-portable-x64.zip
+└── GoliathDownloadManager-1.1.3-portable-x64/
     ├── goliath-download-manager.exe
     ├── goliath-native-host.exe
     ├── portable.flag
@@ -118,7 +118,7 @@ GoliathDownloadManager-1.1.2-portable-x64.zip
 
   ```powershell
   # Compare against the hash in SHA256SUMS.txt / latest.json
-  Get-FileHash .\GoliathDownloadManager-1.1.2-Setup-x64.exe -Algorithm SHA256
+  Get-FileHash .\GoliathDownloadManager-1.1.3-Setup-x64.exe -Algorithm SHA256
   ```
 
   ```bash
@@ -129,7 +129,7 @@ GoliathDownloadManager-1.1.2-portable-x64.zip
   To validate an entire unpacked release folder, including manifest schema, URL shape, sizes and hashes:
 
   ```powershell
-  node scripts/release-manifest.mjs --check --tag v1.1.2
+  node scripts/release-manifest.mjs --check --tag v1.1.3
   ```
 
 - **Stronger verification is planned:** Authenticode code signing and detached signatures for `latest.json` are roadmap items. Until then, advanced users should verify checksums out-of-band (for example from the GitHub Release page in a separate session).
@@ -139,18 +139,18 @@ GoliathDownloadManager-1.1.2-portable-x64.zip
 | Purpose | Location |
 |---|---|
 | Source repository | `https://github.com/harrykaripidis/goliath-download-manager` |
-| Release tags | `v<version>` (e.g. `v1.1.2`) |
+| Release tags | `v<version>` (e.g. `v1.1.3`) |
 | GitHub Release assets | installer exe, portable zip, `goliath-chrome-*.zip`, `goliath-firefox-*.zip`, `goliath-firefox-*.xpi`, `latest.json`, `SHA256SUMS.txt` |
 | Updater manifest (latest stable) | `https://github.com/harrykaripidis/goliath-download-manager/releases/latest/download/latest.json` |
 | Asset download base | `https://github.com/harrykaripidis/goliath-download-manager/releases/download/v<version>/<filename>` |
 
-**Prereleases:** GitHub does not serve prereleases from `releases/latest`, so prerelease tags (e.g. `v1.1.2-beta.1`) are published as prereleases and are never offered automatically. To test one, point `updateManifestUrl` at that release's `latest.json` explicitly.
+**Prereleases:** GitHub does not serve prereleases from `releases/latest`, so prerelease tags (e.g. `v1.1.3-beta.1`) are published as prereleases and are never offered automatically. To test one, point `updateManifestUrl` at that release's `latest.json` explicitly.
 
 **Forks and mirrors:** change the constant in the backend, `scripts/release-manifest.mjs` (`REPO_URL`) and your release workflow, or simply host `latest.json` and the binaries anywhere HTTPS-reachable and use the custom manifest URL setting. Asset URLs inside the manifest must remain `https://`.
 
 ## Testing updates locally
 
-1. Build two versions (for example `1.0.0` and `1.1.2`) or serve a manifest pointing at a published release.
+1. Build two versions (for example `1.0.0` and `1.1.3`) or serve a manifest pointing at a published release.
 2. Publish `latest.json` and the assets on an HTTPS endpoint. (Manifest asset URLs must be HTTPS; `http://127.0.0.1` manifests can be used only if the asset URLs they reference are HTTPS.)
 3. In Goliath, set **Settings → Update manifest URL** to that `latest.json`, and use **About & Updates → Check for updates**.
 4. Observe: available banner → Download progress → SHA-256 pass → **Install & Restart** → helper waits for exit → silent installer or portable replacement → relaunched app reports the new version.

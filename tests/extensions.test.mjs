@@ -549,6 +549,28 @@ test("URL extension and filename guessing", () => {
   assert.ok(shortened.endsWith(".zip"));
 });
 
+test("trustedBrowserFilename ignores URL-derived, UUID and temporary browser names", () => {
+  const uuid = "81fd25fd-a56b-491c-a434-ad50bca8a769";
+  const releaseAssetUrl = `https://release-assets.githubusercontent.com/github-production-release-asset/1519827260/${uuid}?sp=r&sig=abc`;
+  assert.equal(detection.urlPathBasename(releaseAssetUrl), uuid);
+  assert.equal(detection.urlPathBasename("https://example.com/files/My%20File.zip?x=1"), "My File.zip");
+  assert.equal(detection.urlPathBasename("not a url"), "");
+
+  // Browser named the download after the final redirect URL (UUID).
+  assert.equal(detection.trustedBrowserFilename(`C:\\Users\\Me\\Downloads\\${uuid}`, releaseAssetUrl), null);
+  // Chrome's temporary in-progress name.
+  assert.equal(detection.trustedBrowserFilename("C:\\Users\\Me\\Downloads\\Unconfirmed 123456.crdownload", releaseAssetUrl), null);
+  assert.equal(detection.trustedBrowserFilename("archive.zip.crdownload", releaseAssetUrl), null);
+  // UUID placeholder even when the final URL differs.
+  assert.equal(detection.trustedBrowserFilename(uuid, "https://example.com/other"), null);
+  // URL-derived names match the final URL basename.
+  assert.equal(detection.trustedBrowserFilename("C:\\Users\\Me\\Downloads\\archive.zip", "https://files.example.com/archive.zip?token=1"), null);
+  // A real browser-provided name that differs from the URL (download attr / Content-Disposition) is kept.
+  assert.equal(detection.trustedBrowserFilename("C:\\Users\\Me\\Downloads\\custom-name.zip", "https://example.com/download/archive.zip"), "custom-name.zip");
+  assert.equal(detection.trustedBrowserFilename("C:\\Users\\Me\\Downloads\\report.pdf", "https://example.com/get?id=1"), "report.pdf");
+  assert.equal(detection.trustedBrowserFilename("", "https://example.com/a.zip"), null);
+});
+
 test("isBinaryMime distinguishes specific types from generic octet-stream and streaming types", () => {
   assert.equal(detection.isBinaryMime("application/pdf"), true);
   assert.equal(detection.isBinaryMime("video/webm"), true);
@@ -569,7 +591,7 @@ test("isBinaryMime distinguishes specific types from generic octet-stream and st
 test("constants match the specification", () => {
   assert.equal(common.NATIVE_HOST, "com.goliath.download_manager");
   assert.equal(SPEC_HOST, "com.goliath.download_manager");
-  assert.equal(common.VERSION, "1.1.2");
+  assert.equal(common.VERSION, "1.1.3");
   assert.equal(common.MAX_RECENT, 10);
   assert.deepEqual(common.DEFAULT_SETTINGS, { autoCapture: true, captureLinks: true });
   assert.equal(common.STORAGE_KEYS.settings, "goliath.settings");
@@ -601,10 +623,10 @@ test("native message builders produce { id, type, payload } frames", () => {
 });
 
 test("normalizeBridgeResponse handles success, host errors and malformed replies", () => {
-  assert.deepEqual(common.normalizeBridgeResponse({ id: "a", ok: true, data: { version: "1.1.2" } }, "fallback"), {
+  assert.deepEqual(common.normalizeBridgeResponse({ id: "a", ok: true, data: { version: "1.1.3" } }, "fallback"), {
     id: "a",
     ok: true,
-    data: { version: "1.1.2" },
+    data: { version: "1.1.3" },
     error: null
   });
   assert.deepEqual(common.normalizeBridgeResponse({ id: "b", ok: false, error: "app_unavailable" }, "fallback"), {
@@ -794,7 +816,7 @@ test("callBrowserApi / storage wrappers work with Chrome callbacks and Firefox p
 
 test("callHost speaks the native protocol over Chrome-style callbacks", async () => {
   const calls = [];
-  let reply = { ok: true, data: { app: "goliath", version: "1.1.2", captureEnabled: true } };
+  let reply = { ok: true, data: { app: "goliath", version: "1.1.3", captureEnabled: true } };
   const chromeApi = {
     runtime: {
       lastError: null,
@@ -807,7 +829,7 @@ test("callHost speaks the native protocol over Chrome-style callbacks", async ()
   };
 
   const data = await common.callHost(chromeApi, false, "ping", {}, 1000);
-  assert.deepEqual(data, { app: "goliath", version: "1.1.2", captureEnabled: true });
+  assert.deepEqual(data, { app: "goliath", version: "1.1.3", captureEnabled: true });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].host, "com.goliath.download_manager");
   assert.equal(calls[0].message.type, "ping");
@@ -980,7 +1002,7 @@ test("Chrome manifest is MV3, pins the spec key, and derives the pinned ID", () 
 
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "Goliath Download Manager");
-  assert.equal(manifest.version, "1.1.2");
+  assert.equal(manifest.version, "1.1.3");
   assert.equal(manifest.key, CHROME_MANIFEST_KEY);
   assert.equal(computeChromeExtensionId(manifest.key), SPEC_CHROME_ID);
 
@@ -1007,7 +1029,7 @@ test("Firefox manifest is MV3 with gecko ID, strict_min_version 115.0, backgroun
 
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "Goliath Download Manager");
-  assert.equal(manifest.version, "1.1.2");
+  assert.equal(manifest.version, "1.1.3");
   assert.equal(manifest.key, undefined, "Firefox manifest must not carry the Chrome key");
   assert.equal(manifest.browser_specific_settings.gecko.id, SPEC_FIREFOX_ID);
   assert.equal(manifest.browser_specific_settings.gecko.id, "goliath@goliath-download-manager.app");
@@ -1202,9 +1224,9 @@ test("ZIP writer rejects unsafe names and duplicate entries; reader detects corr
 /* ====================================================================== */
 
 test("packaged artifacts in extensions/dist are complete and valid", { skip: existsSync(DIST_DIR) ? false : "extensions/dist not built yet (run node scripts/build-extensions.mjs)" }, () => {
-  const chromeZipPath = path.join(DIST_DIR, "goliath-chrome-1.1.2.zip");
-  const firefoxZipPath = path.join(DIST_DIR, "goliath-firefox-1.1.2.zip");
-  const firefoxXpiPath = path.join(DIST_DIR, "goliath-firefox-1.1.2.xpi");
+  const chromeZipPath = path.join(DIST_DIR, "goliath-chrome-1.1.3.zip");
+  const firefoxZipPath = path.join(DIST_DIR, "goliath-firefox-1.1.3.zip");
+  const firefoxXpiPath = path.join(DIST_DIR, "goliath-firefox-1.1.3.xpi");
   for (const file of [chromeZipPath, firefoxZipPath, firefoxXpiPath]) {
     assert.ok(existsSync(file), `${path.basename(file)} must exist`);
   }
@@ -1260,7 +1282,7 @@ test("build helper file lists match the shared sources", () => {
   }
   assert.ok(!list.includes("detection.js/"), "sanity");
   assert.equal(EXTENSION_NAME, "Goliath Download Manager");
-  assert.equal(EXTENSION_VERSION, "1.1.2");
+  assert.equal(EXTENSION_VERSION, "1.1.3");
   assert.equal(FIREFOX_ADDON_ID, SPEC_FIREFOX_ID);
   assert.equal(NATIVE_HOST_NAME, SPEC_HOST);
   assert.deepEqual(ICON_SIZES, [16, 32, 48, 128]);
@@ -1357,7 +1379,7 @@ function createMockBrowser(engine, options = {}) {
   };
   state.nativeHandler = options.nativeHandler || ((message) => {
     if (message.type === "ping") {
-      return { ok: true, data: { app: "goliath", version: "1.1.2", captureEnabled: true, autoStart: true } };
+      return { ok: true, data: { app: "goliath", version: "1.1.3", captureEnabled: true, autoStart: true } };
     }
     if (message.type === "download") {
       return { ok: true, data: { duplicate: false, download: { status: "queued", filename: message.payload.filename, url: message.payload.url } } };
@@ -1691,7 +1713,6 @@ test("background (Chrome callbacks): intercepts browser downloads, cancels them 
   assert.ok(call.id.length >= 8);
   assert.deepEqual(plain(call.payload), {
     url: "https://files.example.com/archive.zip?token=abc",
-    filename: "archive.zip",
     referrer: "https://example.com/page.html",
     pageUrl: "https://example.com/page.html",
     cookies: "sid=abc; pref=dark=1",
@@ -1729,6 +1750,47 @@ test("background (Chrome callbacks): intercepts browser downloads, cancels them 
   await sleep(40);
   assert.deepEqual(env.state.cancelled, [7]);
   assert.equal(env.state.nativeCalls.length, 1);
+});
+
+test("background (Chrome): GitHub release redirects omit the UUID browser name so Content-Disposition wins", async () => {
+  const env = loadBackground("chrome");
+  await sleep(20);
+  const uuid = "81fd25fd-a56b-491c-a434-ad50bca8a769";
+  const finalUrl = `https://release-assets.githubusercontent.com/github-production-release-asset/1519827260/${uuid}?sp=r&sig=abc`;
+  const initialUrl =
+    "https://github.com/harrykaripidis/goliath-download-manager/releases/download/v1.1.3/GoliathDownloadManager-1.1.3-Setup-x64.exe";
+
+  // Chrome reported the browser temp/redirect name (UUID without extension).
+  env.state.emitDownloadCreated({
+    id: 71,
+    url: initialUrl,
+    finalUrl,
+    filename: `C:\\Users\\User\\Downloads\\${uuid}`,
+    referrer: "https://goliath-download-manager.vercel.app/",
+    mime: "application/octet-stream",
+    totalBytes: 3660751,
+    state: "in_progress"
+  });
+  await waitFor(() => env.state.nativeCalls.length === 1, 1000, "native download call for UUID name");
+  const uuidCall = env.state.nativeCalls[0];
+  assert.equal(uuidCall.payload.url, finalUrl);
+  assert.equal("filename" in uuidCall.payload, false, "URL-derived UUID name must not be sent as a locked filename");
+  assert.equal(uuidCall.payload.referrer, "https://goliath-download-manager.vercel.app/");
+  await waitFor(() => (env.state.storage["goliath.recent"] || []).length === 1, 1000, "recent UUID entry");
+  assert.equal(env.state.storage["goliath.recent"][0].filename, "GoliathDownloadManager-1.1.3-Setup-x64.exe");
+
+  // Chrome already resolved the real filename: keep it.
+  env.state.emitDownloadCreated({
+    id: 72,
+    url: "https://github.com/harrykaripidis/goliath-download-manager/releases/download/v1.1.3/goliath-chrome-1.1.3.zip",
+    finalUrl: `https://release-assets.githubusercontent.com/github-production-release-asset/1519827260/${uuid}-2?sp=r&sig=def`,
+    filename: "C:\\Users\\User\\Downloads\\goliath-chrome-1.1.3.zip",
+    state: "in_progress"
+  });
+  await waitFor(() => env.state.nativeCalls.length === 2, 1000, "native download call for resolved name");
+  const resolvedCall = env.state.nativeCalls[1];
+  assert.equal(resolvedCall.payload.filename, "goliath-chrome-1.1.3.zip");
+  assert.match(resolvedCall.payload.url, /release-assets\.githubusercontent\.com/);
 });
 
 test("background (Chrome): auto-capture toggle, completed items and un-cancellable downloads are respected", async () => {
@@ -2086,7 +2148,7 @@ test("background (Chrome): context menus and popup messages send downloads and m
   assert.deepEqual(plain(snapshot.data.settings), { autoCapture: true, captureLinks: true });
   assert.equal(snapshot.data.recent.length, 3);
   assert.equal(snapshot.data.recent[0].kind, "page");
-  assert.equal(snapshot.data.version, "1.1.2");
+  assert.equal(snapshot.data.version, "1.1.3");
   const cleared = await env.state.sendMessage({ type: "goliath:clear-recent" });
   assert.deepEqual(plain(cleared), { ok: true, data: null });
   await waitFor(() => Array.isArray(env.state.storage["goliath.recent"]) && env.state.storage["goliath.recent"].length === 0, 1000, "recent cleared");
@@ -2120,7 +2182,7 @@ test("background (Firefox promises): interception, request capture, menus and po
   const call = env.state.nativeCalls[0];
   assert.equal(call.type, "download");
   assert.equal(call.payload.url, "https://files.example.com/linux.iso");
-  assert.equal(call.payload.filename, "linux.iso");
+  assert.equal("filename" in call.payload, false, "URL-derived browser filename is omitted; Goliath probes Content-Disposition");
   assert.equal(call.payload.cookies, "sid=abc; pref=dark=1");
   assert.equal(call.payload.mimeType, "application/x-iso9660-image");
   assert.equal("size" in call.payload, false, "unknown totalBytes (0) must not be sent as size");

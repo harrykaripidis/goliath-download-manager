@@ -19,7 +19,10 @@ use crate::engine::{
     mark_all_segments_done, plan_initial_segments, run_range_download, run_single_stream,
     EngineOutcome, LiveState, RangeWorkerCtx, RunFailure, SingleStreamCtx,
 };
-use crate::filename::{filename_from_url, sanitize_filename, unique_filename, url_basename};
+use crate::filename::{
+    filename_from_url, is_untrusted_browser_filename, sanitize_filename, unique_filename,
+    url_basename,
+};
 use crate::models::{
     kbps_to_bytes_per_sec, now_ms, AddDownloadsRequest, Category, CategorySaveDir,
     ConfirmDownloadRequest, DownloadConfirmationDetails, DownloadItem, DownloadSource,
@@ -712,10 +715,12 @@ impl DownloadManager {
             } else if let Some(pending) = inner.pending.iter().find(|p| p.url == url) {
                 PendingAddOutcome::PendingDuplicate(pending.confirmation())
             } else {
+                let suggested_filename = non_empty(input.filename.as_deref())
+                    .filter(|name| !is_untrusted_browser_filename(name, &url));
                 let pending = PendingDownload {
                     id: Uuid::new_v4().to_string(),
                     url,
-                    filename: non_empty(input.filename.as_deref()),
+                    filename: suggested_filename,
                     mime_type: non_empty(input.mime_type.as_deref()),
                     size: input.size,
                     page_url: non_empty(input.page_url.as_deref()),

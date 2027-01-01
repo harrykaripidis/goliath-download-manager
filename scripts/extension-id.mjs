@@ -16,7 +16,7 @@ export const CHROME_MANIFEST_KEY =
   "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlpv4ODk4R69l0eg09qGFvoJ4srIe5PCtjgHZMcUz+YRbkwQC7G+8aTi4i89W2Myw7/MvZWkiTPEJRf2C/lxUQYMhG+qTKYXtjflI6d+KTx8Xih9TKcgQUkAXZQeceGvYor3IN0QpqMOWiNKageTJOlQxtzH2+DmhXjJs9fkvnuhpznCDkZ3izvriOPIxr8QDrIZbVVVSBPzCQm7uGCLNwukXhm8UqvZFY2UpGfazwr4O+OSGQjyRx9D2lrWRBVqDz/HG43SzetRlYn7prS/RXv8M5ntMSHu1Gj0yBQfUWwDXnuwDUrZVbAWOYii9vbBUmr/u42rFrPY/2TJrOD0cOwIDAQAB";
 
 export const FIREFOX_ADDON_ID = "goliath@goliath-download-manager.app";
-export const EXTENSION_VERSION = "1.1.2";
+export const EXTENSION_VERSION = "1.1.3";
 export const EXTENSION_NAME = "Goliath Download Manager";
 export const NATIVE_HOST_NAME = "com.goliath.download_manager";
 
