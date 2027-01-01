@@ -161,6 +161,53 @@
     }
   };
 
+  /* ── Website style: Default / Minimalistic ───────────────────────────── */
+  const SITE_STYLE_KEY = "goliath.site.style";
+  const SITE_THEME_COLORS = { default: "#05070e", minimalistic: "#111214" };
+
+  const applySiteStyle = (style, persist = false) => {
+    const normalized = style === "minimalistic" ? "minimalistic" : "default";
+    const root = document.documentElement;
+    root.dataset.style = normalized;
+
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", SITE_THEME_COLORS[normalized]);
+
+    $$("[data-shot-default]").forEach((image) => {
+      const next = normalized === "minimalistic" ? image.dataset.shotMinimal : image.dataset.shotDefault;
+      if (next && image.getAttribute("src") !== next) image.setAttribute("src", next);
+    });
+
+    $$(".site-theme-btn").forEach((button) => {
+      const active = button.dataset.siteStyle === normalized;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+
+    if (persist) {
+      try {
+        localStorage.setItem(SITE_STYLE_KEY, normalized);
+      } catch (error) {
+        /* storage can be unavailable in private mode */
+      }
+    }
+
+    document.dispatchEvent(new CustomEvent("goliath:site-style", { detail: normalized }));
+  };
+
+  const initSiteStyle = () => {
+    let saved = "default";
+    try {
+      saved = localStorage.getItem(SITE_STYLE_KEY) === "minimalistic" ? "minimalistic" : "default";
+    } catch (error) {
+      saved = "default";
+    }
+    applySiteStyle(saved, false);
+    $$(".site-theme-btn").forEach((button) => {
+      button.addEventListener("click", () => applySiteStyle(button.dataset.siteStyle, true));
+    });
+  };
+
   /* ── Dropdowns ───────────────────────────────────────────────────────── */
   const dropdowns = $$("[data-dropdown]");
 
@@ -453,6 +500,7 @@
 
       frame.addEventListener("pointermove", (event) => {
         if (event.pointerType === "touch") return;
+        if (document.documentElement.dataset.style === "minimalistic") return;
         const rect = frame.getBoundingClientRect();
         const px = (event.clientX - rect.left) / rect.width - 0.5;
         const py = (event.clientY - rect.top) / rect.height - 0.5;
@@ -583,13 +631,23 @@
       }
     };
 
+    const isMinimalistic = () => document.documentElement.dataset.style === "minimalistic";
+
     const loop = () => {
+      if (isMinimalistic()) {
+        rafId = 0;
+        return;
+      }
       draw();
       if (!reducedMotion.matches && visible) rafId = window.requestAnimationFrame(loop);
       else rafId = 0;
     };
 
     const start = () => {
+      if (isMinimalistic()) {
+        stop();
+        return;
+      }
       resizeCanvas();
       if (!rafId) {
         if (reducedMotion.matches) draw();
@@ -603,8 +661,15 @@
     };
 
     resizeCanvas();
-    if (reducedMotion.matches) draw();
+    if (isMinimalistic()) {
+      /* hidden by the minimalistic site style */
+    } else if (reducedMotion.matches) draw();
     else rafId = window.requestAnimationFrame(loop);
+
+    document.addEventListener("goliath:site-style", () => {
+      if (isMinimalistic()) stop();
+      else if (visible) start();
+    });
 
     window.addEventListener("resize", () => {
       resizeCanvas();
@@ -654,6 +719,7 @@
   }
 
   /* ── Boot ────────────────────────────────────────────────────────────── */
+  initSiteStyle();
   applyRelease(FALLBACK, false);
   loadLatestRelease();
 })();

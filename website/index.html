@@ -27,6 +27,15 @@
       type="font/woff2"
       crossorigin
     />
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem("goliath.site.style") === "minimalistic") {
+            document.documentElement.dataset.style = "minimalistic";
+          }
+        } catch (error) {}
+      })();
+    </script>
     <link rel="stylesheet" href="styles.css" />
     <script src="script.js" defer></script>
   </head>
@@ -346,29 +355,55 @@
           </div>
 
           <div class="hero-visual hero-anim" style="--d: 0.25s">
-            <div class="shot-frame hero-shot" data-tilt>
-              <div class="shot-glare" aria-hidden="true"></div>
-              <img
-                src="assets/screenshots/main.png"
-                alt="Goliath Download Manager showing active downloads, the bottom Connections file map and status dock"
-                width="1296"
-                height="896"
-                fetchpriority="high"
-                data-lightbox
-                data-caption="All downloads with the live Connections dock and File map"
-              />
+            <div class="hero-stage">
+              <div class="shot-frame hero-shot" data-tilt>
+                <div class="shot-glare" aria-hidden="true"></div>
+                <img
+                  src="assets/screenshots/main.png"
+                  data-shot-default="assets/screenshots/main.png"
+                  data-shot-minimal="assets/screenshots/minimal-main.png"
+                  alt="Goliath Download Manager showing active downloads, the bottom Connections file map and status dock"
+                  width="1296"
+                  height="896"
+                  fetchpriority="high"
+                  data-lightbox
+                  data-caption="All downloads with the live Connections dock and File map"
+                />
+              </div>
+              <div class="float-chip chip-1">
+                <span class="chip-ico"><svg class="icon" aria-hidden="true"><use href="#i-layers" /></svg></span>
+                <span><strong>32 connections</strong><small>dynamic segments</small></span>
+              </div>
+              <div class="float-chip chip-2">
+                <span class="chip-ico cyan"><svg class="icon" aria-hidden="true"><use href="#i-browser" /></svg></span>
+                <span><strong>Browser capture</strong><small>Chrome, Edge &amp; Firefox</small></span>
+              </div>
+              <div class="float-chip chip-3">
+                <span class="chip-ico violet"><svg class="icon" aria-hidden="true"><use href="#i-globe" /></svg></span>
+                <span><strong>English · Ελληνικά</strong><small>instant switching</small></span>
+              </div>
             </div>
-            <div class="float-chip chip-1">
-              <span class="chip-ico"><svg class="icon" aria-hidden="true"><use href="#i-layers" /></svg></span>
-              <span><strong>32 connections</strong><small>dynamic segments</small></span>
-            </div>
-            <div class="float-chip chip-2">
-              <span class="chip-ico cyan"><svg class="icon" aria-hidden="true"><use href="#i-browser" /></svg></span>
-              <span><strong>Browser capture</strong><small>Chrome, Edge &amp; Firefox</small></span>
-            </div>
-            <div class="float-chip chip-3">
-              <span class="chip-ico violet"><svg class="icon" aria-hidden="true"><use href="#i-globe" /></svg></span>
-              <span><strong>English · Ελληνικά</strong><small>instant switching</small></span>
+            <div class="site-theme-switch" role="group" aria-label="Website style">
+              <button
+                type="button"
+                class="site-theme-btn is-active"
+                data-site-style="default"
+                aria-pressed="true"
+                title="Default style"
+              >
+                <span class="site-theme-dot dot-default" aria-hidden="true"></span>
+                <span>Default</span>
+              </button>
+              <button
+                type="button"
+                class="site-theme-btn"
+                data-site-style="minimalistic"
+                aria-pressed="false"
+                title="Minimalistic dark monochrome style"
+              >
+                <span class="site-theme-dot dot-minimal" aria-hidden="true"></span>
+                <span>Minimalistic</span>
+              </button>
             </div>
           </div>
         </div>
@@ -419,12 +454,14 @@
               <div class="shot-frame" data-tilt>
                 <img
                   src="assets/screenshots/detail.png"
+                  data-shot-default="assets/screenshots/detail.png"
+                  data-shot-minimal="assets/screenshots/minimal-detail.png"
                   alt="Goliath detail panel with live statistics and the bottom Connections File map"
                   width="1296"
                   height="896"
                   loading="lazy"
                   data-lightbox
-                  data-caption="Details panel with live stats and the colored Connections File map"
+                  data-caption="Details panel with live stats and the segmented Connections File map"
                 />
               </div>
               <span class="visual-tag"><i></i> Live segment map</span>
@@ -452,6 +489,8 @@
               <div class="shot-frame" data-tilt>
                 <img
                   src="assets/screenshots/confirm.png"
+                  data-shot-default="assets/screenshots/confirm.png"
+                  data-shot-minimal="assets/screenshots/minimal-confirm.png"
                   alt="Goliath Download file confirmation dialog with save location, category and note options"
                   width="1296"
                   height="896"
@@ -485,6 +524,8 @@
               <div class="shot-frame" data-tilt>
                 <img
                   src="assets/screenshots/extensions.png"
+                  data-shot-default="assets/screenshots/extensions.png"
+                  data-shot-minimal="assets/screenshots/minimal-extensions.png"
                   alt="Goliath browser extensions setup screen with Chrome and Firefox integration"
                   width="1296"
                   height="896"
@@ -518,6 +559,8 @@
               <div class="shot-frame" data-tilt>
                 <img
                   src="assets/screenshots/grabber.png"
+                  data-shot-default="assets/screenshots/grabber.png"
+                  data-shot-minimal="assets/screenshots/minimal-grabber.png"
                   alt="Goliath Link Grabber inbox with links collected from the clipboard and browser"
                   width="1296"
                   height="896"
@@ -551,6 +594,8 @@
               <div class="shot-frame" data-tilt>
                 <img
                   src="assets/screenshots/settings.png"
+                  data-shot-default="assets/screenshots/settings.png"
+                  data-shot-minimal="assets/screenshots/minimal-settings.png"
                   alt="Goliath settings with language, theme, downloads, category folders and rules"
                   width="1296"
                   height="896"
@@ -560,7 +605,15 @@
                 />
               </div>
               <div class="inset-frame" aria-hidden="true">
-                <img src="assets/screenshots/light.png" alt="" width="1296" height="896" loading="lazy" />
+                <img
+                  src="assets/screenshots/light.png"
+                  data-shot-default="assets/screenshots/light.png"
+                  data-shot-minimal="assets/screenshots/minimal-inset.png"
+                  alt=""
+                  width="1296"
+                  height="896"
+                  loading="lazy"
+                />
               </div>
               <span class="visual-tag"><i></i> 2 styles × 2 themes · 7 accents</span>
             </div>
