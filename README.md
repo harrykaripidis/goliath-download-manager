@@ -73,6 +73,14 @@ No telemetry. No remote assets. Everything runs and stays on your machine.
     <td width="50%" align="center"><img src="docs/screenshots/main-light.png" alt="All Downloads view in the light theme" /><br /><sub><b>Light theme</b> — the same workspace, beautifully lit</sub></td>
     <td width="50%" align="center"><img src="docs/screenshots/greek.png" alt="Greek language interface" /><br /><sub><b>Ελληνικά</b> — full Greek interface, switched instantly</sub></td>
   </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/screenshots/minimalistic-main.png" alt="All Downloads view in the Minimalistic dark monochrome theme" /><br /><sub><b>Minimalistic style</b> — dark monochrome, flat surfaces and fewer effects</sub></td>
+    <td width="50%" align="center"><img src="docs/screenshots/minimalistic-settings.png" alt="Settings showing Theme style, Theme and Accent color controls" /><br /><sub><b>Themes &amp; accents</b> — Default/Minimalistic style, Dark/Light and seven accent colors</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/screenshots/minimalistic-confirm.png" alt="Download confirmation dialog in the Minimalistic dark monochrome theme" /><br /><sub><b>Download dialog</b> — review name, size, folder, category and note first</sub></td>
+    <td width="50%" align="center"><img src="docs/screenshots/minimalistic-extensions.png" alt="Browser extensions setup in the Minimalistic dark monochrome theme" /><br /><sub><b>Browser integration</b> — Chrome, Edge and Firefox native bridge setup</sub></td>
+  </tr>
 </table>
 
 ## Quick start
