@@ -244,6 +244,8 @@ pub enum Theme {
     #[default]
     Dark,
     Light,
+    /// Legacy 1.2.0 value, migrated to `Light` + `minimalistic = true` by
+    /// `Settings::normalize` when old settings are loaded.
     Minimalistic,
 }
 
@@ -325,6 +327,8 @@ pub fn default_download_dir() -> String {
 pub struct Settings {
     pub language: Language,
     pub theme: Theme,
+    /// Flat, quieter style layered on top of either dark or light theme.
+    pub minimalistic: bool,
     pub accent_color: AccentColor,
     pub download_dir: String,
     pub organize_by_category: bool,
@@ -355,6 +359,7 @@ impl Default for Settings {
         Settings {
             language: Language::En,
             theme: Theme::Dark,
+            minimalistic: false,
             accent_color: AccentColor::Blue,
             download_dir: default_download_dir(),
             organize_by_category: true,
@@ -386,6 +391,7 @@ impl Default for Settings {
 pub struct SettingsPatch {
     pub language: Option<Language>,
     pub theme: Option<Theme>,
+    pub minimalistic: Option<bool>,
     pub accent_color: Option<AccentColor>,
     pub download_dir: Option<String>,
     pub organize_by_category: Option<bool>,
@@ -423,6 +429,9 @@ impl Settings {
         }
         if let Some(v) = patch.theme {
             self.theme = v;
+        }
+        if let Some(v) = patch.minimalistic {
+            self.minimalistic = v;
         }
         if let Some(v) = patch.accent_color {
             self.accent_color = v;
@@ -510,6 +519,12 @@ impl Settings {
     /// Clamp numeric ranges and repair folder/rule values so the settings are
     /// always safe to use.
     pub fn normalize(&mut self) {
+        // 1.2.0 stored Minimalistic as a third theme value. It is now an
+        // independent style layered over Dark/Light; migrate old settings.
+        if self.theme == Theme::Minimalistic {
+            self.theme = Theme::Light;
+            self.minimalistic = true;
+        }
         self.max_concurrent_downloads = self
             .max_concurrent_downloads
             .clamp(MAX_CONCURRENT_RANGE.0, MAX_CONCURRENT_RANGE.1);
@@ -885,6 +900,7 @@ mod tests {
             "customRules",
             "language",
             "theme",
+            "minimalistic",
             "accentColor",
         ] {
             assert!(obj.contains_key(key), "missing settings key {key}");
@@ -902,6 +918,7 @@ mod tests {
         assert_eq!(value["globalSpeedLimitKbps"], 0);
         assert_eq!(value["language"], "en");
         assert_eq!(value["theme"], "dark");
+        assert_eq!(value["minimalistic"], false);
         assert_eq!(value["accentColor"], "blue");
         assert_eq!(value["launchAtStartup"], false);
         assert_eq!(value["updateManifestUrl"], DEFAULT_UPDATE_MANIFEST_URL);
@@ -942,12 +959,51 @@ mod tests {
         settings.apply_patch(patch).unwrap();
         assert_eq!(settings.max_concurrent_downloads, 5);
         assert!(settings.launch_at_startup);
-        assert_eq!(settings.theme, Theme::Minimalistic);
+        // Legacy `theme: "minimalistic"` migrates to Light + minimalistic style.
+        assert_eq!(settings.theme, Theme::Light);
+        assert!(settings.minimalistic);
         assert_eq!(settings.accent_color, AccentColor::Emerald);
         // Replaced map is completed with defaults during normalization.
         assert_eq!(settings.category_folders.len(), 7);
         assert_eq!(settings.category_folders.get(&Category::Compressed).map(String::as_str), Some("Zips"));
         assert_eq!(settings.category_folders.get(&Category::Other).map(String::as_str), Some("Other"));
+    }
+
+    #[test]
+    fn minimalistic_style_layers_over_dark_and_light() {
+        let mut s = Settings::default();
+        s.apply_patch(SettingsPatch {
+            theme: Some(Theme::Dark),
+            minimalistic: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(s.theme, Theme::Dark);
+        assert!(s.minimalistic);
+
+        s.apply_patch(SettingsPatch {
+            theme: Some(Theme::Light),
+            minimalistic: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(s.theme, Theme::Light);
+        assert!(s.minimalistic);
+
+        s.apply_patch(SettingsPatch {
+            minimalistic: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(s.theme, Theme::Light);
+        assert!(!s.minimalistic);
+
+        // Legacy 1.2.0 settings: theme "minimalistic" becomes Light + style on.
+        let mut legacy: Settings =
+            serde_json::from_str(r#"{"theme":"minimalistic","minimalistic":false}"#).unwrap();
+        legacy.normalize();
+        assert_eq!(legacy.theme, Theme::Light);
+        assert!(legacy.minimalistic);
     }
 
     #[test]
@@ -1013,6 +1069,8 @@ mod tests {
         let s = Settings::default();
         assert_eq!(s.language, Language::En);
         assert_eq!(s.theme, Theme::Dark);
+        assert!(!s.minimalistic);
+        assert_eq!(s.accent_color, AccentColor::Blue);
         assert!(s.organize_by_category);
         assert_eq!(s.max_concurrent_downloads, 3);
         assert_eq!(s.connections_per_download, 8);

@@ -44,7 +44,6 @@ export const el: { [K in keyof EnDictionary]: TranslationEntry } = {
   "titlebar.close": "Κλείσιμο",
   "titlebar.themeToLight": "Μετάβαση σε φωτεινό θέμα",
   "titlebar.themeToDark": "Μετάβαση σε σκοτεινό θέμα",
-  "titlebar.themeToMinimalistic": "Μετάβαση σε μινιμαλιστικό θέμα",
   "titlebar.languageAria": "Γλώσσα διεπαφής",
   "titlebar.speedIdle": "Αδρανής",
   "titlebar.speedLive": "Τρέχουσα ταχύτητα λήψης",
@@ -306,11 +305,15 @@ export const el: { [K in keyof EnDictionary]: TranslationEntry } = {
   "settings.language.en": "English",
   "settings.language.el": "Ελληνικά",
 
+  "settings.themeStyle.label": "Στυλ θέματος",
+  "settings.themeStyle.hint": "Το Default διατηρεί την πλήρη εμφάνιση του Goliath. Το Μινιμαλιστικό χρησιμοποιεί επίπεδες επιφάνειες, πιο ήρεμα χρώματα και λιγότερα εφέ.",
+  "settings.themeStyle.default": "Προεπιλογή",
+  "settings.themeStyle.minimalistic": "Μινιμαλιστικό",
+
   "settings.theme.label": "Θέμα",
-  "settings.theme.hint": "Σκοτεινό οψιδιανό, φωτεινό για το φως της ημέρας ή ένα ήρεμο μινιμαλιστικό θέμα με λιγότερα εφέ.",
+  "settings.theme.hint": "Επιλέξτε σκοτεινό ή φωτεινό. Και τα δύο λειτουργούν με οποιοδήποτε στυλ θέματος.",
   "settings.theme.dark": "Σκοτεινό",
   "settings.theme.light": "Φωτεινό",
-  "settings.theme.minimalistic": "Μινιμαλιστικό",
 
   "settings.accentColor.label": "Χρώμα έμφασης",
   "settings.accentColor.hint": "Χρησιμοποιείται σε κουμπιά, επισημάνσεις και ενεργές καταστάσεις σε όλα τα θέματα.",

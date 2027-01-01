@@ -461,7 +461,7 @@ mod tests {
             "https://example.com/archive.zip"
         ));
         assert!(!is_untrusted_browser_filename(
-            "goliath-chrome-1.2.0.zip",
+            "goliath-chrome-1.2.1.zip",
             "https://release-assets.githubusercontent.com/x/81fd25fd-a56b-491c-a434-ad50bca8a769"
         ));
         assert!(!is_untrusted_browser_filename(
@@ -469,7 +469,7 @@ mod tests {
             "https://example.com/download"
         ));
         assert!(!is_untrusted_browser_filename(
-            "GoliathDownloadManager-1.2.0-Setup-x64.exe",
+            "GoliathDownloadManager-1.2.1-Setup-x64.exe",
             "https://release-assets.githubusercontent.com/x/81fd25fd-a56b-491c-a434-ad50bca8a769"
         ));
     }

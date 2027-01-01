@@ -1,6 +1,6 @@
 # Goliath Download Manager — Build Specification & Contracts
 
-> Version 1.2.0 · Source of truth for all agents working on this repository.
+> Version 1.2.1 · Source of truth for all agents working on this repository.
 
 ## 1. Product summary
 
@@ -33,7 +33,7 @@ Goliath Download Manager is a fast, modern desktop download manager (Windows-fir
 - App/product name: `Goliath Download Manager`
 - Main binary: `goliath-download-manager` (`mainBinaryName` in `tauri.conf.json`)
 - Bundle identifier: `com.goliath.downloadmanager`
-- Version: `1.2.0`
+- Version: `1.2.1`
 - Rust crate names: `goliath-download-manager` (in `src-tauri/`), `goliath-native-host` (in `native-host/`)
 - GitHub repo: `https://github.com/harrykaripidis/goliath-download-manager`
 - Default update manifest URL: `https://github.com/harrykaripidis/goliath-download-manager/releases/latest/download/latest.json`
@@ -81,7 +81,7 @@ Rust structs use snake_case fields with `#[serde(rename_all = "camelCase")]`. Ta
 type Category = "compressed" | "programs" | "documents" | "videos" | "audio" | "images" | "other";
 type DownloadStatus = "queued" | "downloading" | "paused" | "completed" | "failed" | "cancelled";
 type DownloadSource = "manual" | "clipboard" | "browser" | "extension" | "import";
-type Theme = "dark" | "light" | "minimalistic";
+type Theme = "dark" | "light";
 type AccentColor = "blue" | "cyan" | "violet" | "emerald" | "amber" | "rose" | "monochrome";
 type Language = "en" | "el";
 
@@ -94,8 +94,9 @@ interface CategoryRule {
 
 interface Settings {
   language: Language;                      // default "en"
-  theme: Theme;                            // default "dark"; "minimalistic" = flat neutral theme
-  accentColor: AccentColor;                // default "blue"; applies to every theme
+  theme: Theme;                            // default "dark"; dark or light base palette
+  minimalistic: boolean;                   // default false; flat/quiet style layered over dark or light
+  accentColor: AccentColor;                // default "blue"; applies to every theme/style
   downloadDir: string;                     // default OS Downloads dir
   organizeByCategory: boolean;             // default true → <downloadDir>/<categoryFolder>/<file>
   categoryFolders: Record<Category, string>; // defaults: Compressed, Programs, Documents, Videos, Audio, Images, Other
@@ -431,7 +432,7 @@ The frontend also uses `@tauri-apps/plugin-dialog` `open({ directory: true })` f
 - `src/main.tsx`, `src/App.tsx`, `src/styles/**`, `src/components/**`, `src/views/**`, `src/lib/{api.ts,types.ts,mock.ts,format.ts,categories.ts,events.ts}`, `src/i18n/{index.tsx,en.ts,el.ts}`.
 - All UI strings through i18n; **every key in `en.ts` must exist in `el.ts`** (and vice versa). No hard-coded English strings in components (except brand name “Goliath” and dynamic filenames/error details). Support `{name}` interpolation and pluralization where needed. Tests: key parity, no empty values.
 - Instant language switch via titlebar toggle + settings; persist via `update_settings({ patch: { language } })`; no reload.
-- Theme toggle cycles Dark → Light → Minimalistic in the titlebar; theme + accent color use CSS variables (`data-theme`, `data-accent` on `<html>`) and are persisted via settings. Minimalistic is a flat neutral paper theme with no ambient glows, backdrop blurs, shine/pulse decorations or colored category tiles.
+- Titlebar theme toggle switches Dark ↔ Light while keeping the chosen style. Settings exposes two independent controls: **Theme style** (Default / Minimalistic) and **Theme** (Dark / Light), plus accent color. `<html>` carries `data-theme` (`dark`/`light`), `data-style` (`default`/`minimalistic`) and `data-accent`; `tokens.css` holds the palettes (including flat dark-minimal and light-minimal variants) and `minimal.css` strips decorative effects for either Minimalistic combination. Legacy settings where `theme == "minimalistic"` migrate on load to `theme = "light"` + `minimalistic = true`.
 - API wrapper: if `window.__TAURI_INTERNALS__` exists use `invoke`/`listen` from `@tauri-apps/api`; otherwise use realistic mock backend (`src/lib/mock.ts`) so `npm run dev` works in a normal browser for design review/tests. Mock supports all commands/events, sample downloads (downloading with segments, queued, paused, completed, failed), grabbed links, settings persistence in localStorage, simulated progress and speed limiter, extensions/update mock results.
 - Use `isTauri` flag for window controls; in browser mock window buttons are no-ops. Titlebar drag region: `data-tauri-drag-region`. Window controls via `getCurrentWindow()`.
 - Dependencies available: react, react-dom, lucide-react, motion (import from `motion/react`), @tauri-apps/api, @tauri-apps/plugin-dialog, @fontsource-variable/inter. Do not add packages without main approval.
@@ -448,7 +449,7 @@ The frontend also uses `@tauri-apps/plugin-dialog` `open({ directory: true })` f
   - All/Active/Completed/category filters use the same list; empty states with custom inline SVG/logo illustration + helpful text + CTA.
   - **Link Grabber**: list/cards of grabbed links with source chip (Clipboard/Browser), filename/domain, size if known, time, Download + Dismiss actions, Clear all, “Read clipboard now”; info banner; empty state.
   - **Extensions**: hero card, integration status, install/uninstall buttons, two browser cards (Chrome, Firefox) with status, extension folder path, Copy path, Open folder, Open extensions page, step-by-step instructions (Chrome load unpacked; Firefox temporary add-on), notes about unpacked/manual installation and native host. Refresh status after install/uninstall.
-  - **Settings**: grouped sections with instant save + “Saved” indicator; controls: language, theme (Dark / Light / Minimalistic), accent color, download folder (+ Browse via dialog plugin), organize by category, launch at Windows startup, close to tray, start minimized, auto-resume, auto-check updates, clipboard monitor, clipboard auto-download, browser capture + auto-start, max concurrent downloads, connections per download, min segment size, global speed limit (unlimited toggle + presets/input), category folder names, custom rules editor (add pattern/category/enabled, delete), update manifest URL advanced field. All with helper text.
+  - **Settings**: grouped sections with instant save + “Saved” indicator; controls: language, theme style (Default / Minimalistic), theme (Dark / Light), accent color, download folder (+ Browse via dialog plugin), organize by category, launch at Windows startup, close to tray, start minimized, auto-resume, auto-check updates, clipboard monitor, clipboard auto-download, browser capture + auto-start, max concurrent downloads, connections per download, min segment size, global speed limit (unlimited toggle + presets/input), category folder names, custom rules editor (add pattern/category/enabled, delete), update manifest URL advanced field. All with helper text.
   - **About & Updates**: logo, version, description, GitHub link, check for updates button, auto-check toggle, update card (available version, notes, download progress bar, Download / Install & Restart buttons, errors), tech credits/license. Support `update://available` event to show a dot/banner.
 - **Add Download modal**: multiline URLs textarea (one per line, batch), live parsed count and validation hints, Paste from clipboard + Import .txt buttons, optional single-URL filename, category selector (Auto + categories), Start immediately toggle, submit creates downloads, loading/error states, closes and selects first created. Global Ctrl/Cmd+N opens; Esc closes.
 - Animations: fluid micro-interactions (hover lifts, press scale, icon transitions), modal spring (motion or CSS), view fade/slide, toast slide, detail panel slide, progress transitions, pulse on active download indicator, shimmering indeterminate bar when size unknown, counting/tabular numeric updates. Respect `prefers-reduced-motion`. Avoid jank: keep 350 ms event updates smooth.

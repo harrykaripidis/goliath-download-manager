@@ -437,6 +437,21 @@ export function SettingsView({ settings, appInfo, onSave, onPickFolder }: Settin
             }
           />
           <SettingRow
+            label={t("settings.themeStyle.label")}
+            hint={t("settings.themeStyle.hint")}
+            control={
+              <Segmented<"default" | "minimalistic">
+                value={settings.minimalistic ? "minimalistic" : "default"}
+                onChange={(value) => void commit({ minimalistic: value === "minimalistic" })}
+                ariaLabel={t("settings.themeStyle.label")}
+                options={[
+                  { value: "default", label: t("settings.themeStyle.default") },
+                  { value: "minimalistic", label: t("settings.themeStyle.minimalistic") },
+                ]}
+              />
+            }
+          />
+          <SettingRow
             label={t("settings.theme.label")}
             hint={t("settings.theme.hint")}
             control={
@@ -447,7 +462,6 @@ export function SettingsView({ settings, appInfo, onSave, onPickFolder }: Settin
                 options={[
                   { value: "dark", label: t("settings.theme.dark") },
                   { value: "light", label: t("settings.theme.light") },
-                  { value: "minimalistic", label: t("settings.theme.minimalistic") },
                 ]}
               />
             }

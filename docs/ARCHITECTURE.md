@@ -1,6 +1,6 @@
 # Architecture
 
-> Goliath Download Manager 1.2.0 — how the pieces fit together.
+> Goliath Download Manager 1.2.1 — how the pieces fit together.
 > The contracts in [`docs/SPEC.md`](SPEC.md) remain the source of truth; this document explains how they are implemented and why.
 
 ## 1. Overview
@@ -194,7 +194,7 @@ Per-download limits are separate from `Settings`: `set_download_speed_limit({ id
 
 ## 7. Frontend (`src/`)
 
-- **Entry & shell** — `src/main.tsx`, `src/App.tsx`: 44–48 px custom titlebar (logo, wordmark, global speed pill, `EN | ΕΛ` switch, theme toggle cycling Dark/Light/Minimalistic, window controls), sidebar navigation with categories and counts, main list, slide-in detail panel (includes the per-download **Speed limit** control — Unlimited or presets — backed by `set_download_speed_limit`), modals and toasts. Theme + accent color are applied as `data-theme` and `data-accent` attributes on `<html>`; `tokens.css` holds the palettes and `minimal.css` strips decorative effects for the Minimalistic theme.
+- **Entry & shell** — `src/main.tsx`, `src/App.tsx`: 44–48 px custom titlebar (logo, wordmark, global speed pill, `EN | ΕΛ` switch, theme toggle switching Dark/Light, window controls), sidebar navigation with categories and counts, main list, slide-in detail panel (includes the per-download **Speed limit** control — Unlimited or presets — backed by `set_download_speed_limit`), modals and toasts. Theme, style and accent color are applied as `data-theme` (`dark`/`light`), `data-style` (`default`/`minimalistic`) and `data-accent` attributes on `<html>`; `tokens.css` holds the Default/Minimalistic palettes (Minimalistic in both dark and light) and `minimal.css` strips decorative effects for the Minimalistic style.
 - **Views** — All Downloads / Active / Completed / category filters share one animated list; **Link Grabber**, **Extensions**, **Settings** and **About & Updates** are dedicated views. Empty states use brand illustrations and clear calls to action.
 - **State & events** — `src/lib/api.ts` wraps every Tauri command with typed camelCase arguments. Events (`downloads://updated`, `grabber://updated`, `update://progress`, `update://available`, `ui://new-download`) are subscribed through `src/lib/events.ts`; the full download list snapshot drives list, counters, titlebar speed pill and detail panel.
 - **Browser mock mode** — when `window.__TAURI_INTERNALS__` is absent, the API layer transparently switches to `src/lib/mock.ts`: a realistic in-memory backend with sample downloads (downloading with segments, queued, paused, completed, failed), grabbed links, persisted settings and simulated progress and speed limiting. This makes `npm run dev` useful for design review and frontend tests without a Rust build.
@@ -221,9 +221,9 @@ Events are backend-initiated pushes: `downloads://updated` (full list, immediate
 ### Bridge server (inside the app)
 
 1. On startup the backend binds axum to `127.0.0.1:0` (ephemeral port, loopback only) and generates a random bearer token (two concatenated UUIDv4s, hex). Port binding failures are logged and non-fatal.
-2. It atomically writes `bridge.json` to the data directory: `{ "port": 47123, "token": "<hex>", "pid": 1234, "version": "1.2.0", "app": "goliath" }`. Stale files from earlier runs are overwritten; the file is removed on clean exit.
+2. It atomically writes `bridge.json` to the data directory: `{ "port": 47123, "token": "<hex>", "pid": 1234, "version": "1.2.1", "app": "goliath" }`. Stale files from earlier runs are overwritten; the file is removed on clean exit.
 3. Routes:
-   - `GET /v1/health` → `{ "ok": true, "app": "goliath", "version": "1.2.0" }` (no auth; harmless liveness check).
+   - `GET /v1/health` → `{ "ok": true, "app": "goliath", "version": "1.2.1" }` (no auth; harmless liveness check).
    - `POST /v1/bridge` (requires `Authorization: Bearer <token>`) with body `{ "id": "optional", "type": "ping" | "download" | "suggest", "payload": { ... } }`.
      - `ping` → capabilities: app, version, `captureEnabled`, `autoStart`.
      - `download` → respects `browserCaptureEnabled`, deduplicates URLs already queued/downloading/paused, creates a `source = "browser"` download (auto category, sanitized payload filename, stored cookies/referrer/UA) starting immediately or paused according to `browserCaptureAutoStart`.

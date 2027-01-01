@@ -25,7 +25,7 @@ export type DownloadSource =
   | "extension"
   | "import";
 
-export type Theme = "dark" | "light" | "minimalistic";
+export type Theme = "dark" | "light";
 export type AccentColor =
   | "blue"
   | "cyan"
@@ -46,6 +46,7 @@ export interface CategoryRule {
 export interface Settings {
   language: Language;
   theme: Theme;
+  minimalistic: boolean;
   accentColor: AccentColor;
   downloadDir: string;
   organizeByCategory: boolean;

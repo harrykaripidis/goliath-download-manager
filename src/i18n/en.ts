@@ -52,7 +52,6 @@ export const en = {
   "titlebar.close": "Close",
   "titlebar.themeToLight": "Switch to light theme",
   "titlebar.themeToDark": "Switch to dark theme",
-  "titlebar.themeToMinimalistic": "Switch to minimalistic theme",
   "titlebar.languageAria": "Interface language",
   "titlebar.speedIdle": "Idle",
   "titlebar.speedLive": "Live download speed",
@@ -314,11 +313,15 @@ export const en = {
   "settings.language.en": "English",
   "settings.language.el": "Ελληνικά",
 
+  "settings.themeStyle.label": "Theme style",
+  "settings.themeStyle.hint": "Default keeps the full Goliath look. Minimalistic uses flat surfaces, quieter colors and fewer effects.",
+  "settings.themeStyle.default": "Default",
+  "settings.themeStyle.minimalistic": "Minimalistic",
+
   "settings.theme.label": "Theme",
-  "settings.theme.hint": "Dark obsidian, bright daylight, or a calm minimal look with fewer effects.",
+  "settings.theme.hint": "Choose dark or light. Both work with either theme style.",
   "settings.theme.dark": "Dark",
   "settings.theme.light": "Light",
-  "settings.theme.minimalistic": "Minimalistic",
 
   "settings.accentColor.label": "Accent color",
   "settings.accentColor.hint": "Used for buttons, highlights and active states in every theme.",

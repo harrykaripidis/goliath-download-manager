@@ -52,7 +52,7 @@ const CHROME_EXTENSION_ID = "joeegnkoklflfgmgdmjbedpndolidlob";
 const FIREFOX_EXTENSION_ID = "goliath@goliath-download-manager.app";
 
 const APP_INFO: AppInfo = {
-  version: "1.2.0",
+  version: "1.2.1",
   dataDir: DATA_DIR,
   defaultDownloadDir: DOWNLOAD_DIR,
   isPortable: false,
@@ -64,7 +64,7 @@ const APP_INFO: AppInfo = {
 };
 
 const MOCK_UPDATE: UpdateInfo = {
-  version: "1.2.0",
+  version: "1.2.1",
   notes:
     "• Smarter work-stealing segmentation for faster large downloads\n• New browser capture rules for video streams\n• Redesigned downloads list with per-segment progress\n• Greek and English interface refinements\n• Faster crash recovery and SHA-256 verified updates",
   pubDate: "2026-12-20T10:00:00Z",
@@ -173,6 +173,7 @@ function defaultSettings(): Settings {
   return {
     language: "en",
     theme: "dark",
+    minimalistic: false,
     accentColor: "blue",
     downloadDir: DOWNLOAD_DIR,
     organizeByCategory: true,
@@ -246,7 +247,10 @@ function loadSettings(): Settings {
 function normalizeSettings(input: Settings): Settings {
   const next: Settings = { ...input };
   next.language = (next.language === "el" ? "el" : "en") as Language;
-  next.theme = (next.theme === "light" || next.theme === "minimalistic" ? next.theme : "dark") as Theme;
+  // 1.2.0 stored Minimalistic as a third theme; migrate it to Light + style.
+  const legacyMinimalistic = (next.theme as string) === "minimalistic";
+  next.theme = (next.theme === "light" || legacyMinimalistic ? "light" : "dark") as Theme;
+  next.minimalistic = legacyMinimalistic ? true : Boolean(next.minimalistic);
   const accents: AccentColor[] = ["blue", "cyan", "violet", "emerald", "amber", "rose", "monochrome"];
   next.accentColor = accents.includes(next.accentColor) ? next.accentColor : "blue";
   next.downloadDir = typeof next.downloadDir === "string" && next.downloadDir.trim() ? next.downloadDir.trim() : DOWNLOAD_DIR;

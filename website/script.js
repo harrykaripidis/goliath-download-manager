@@ -6,29 +6,29 @@
   const RELEASES_API = `https://api.github.com/repos/${REPO}/releases/latest`;
   const RELEASES_PAGE = `https://github.com/${REPO}/releases`;
   const FALLBACK = {
-    tag: "v1.2.0",
+    tag: "v1.2.1",
     publishedAt: "2026-12-31T21:22:43Z",
-    htmlUrl: `${RELEASES_PAGE}/tag/v1.2.0`,
+    htmlUrl: `${RELEASES_PAGE}/tag/v1.2.1`,
     assets: {
       installer: {
-        name: "GoliathDownloadManager-1.2.0-Setup-x64.exe",
+        name: "GoliathDownloadManager-1.2.1-Setup-x64.exe",
         size: 3660751,
-        url: `https://github.com/${REPO}/releases/download/v1.2.0/GoliathDownloadManager-1.2.0-Setup-x64.exe`,
+        url: `https://github.com/${REPO}/releases/download/v1.2.1/GoliathDownloadManager-1.2.1-Setup-x64.exe`,
       },
       portable: {
-        name: "GoliathDownloadManager-1.2.0-portable-x64.zip",
+        name: "GoliathDownloadManager-1.2.1-portable-x64.zip",
         size: 4468050,
-        url: `https://github.com/${REPO}/releases/download/v1.2.0/GoliathDownloadManager-1.2.0-portable-x64.zip`,
+        url: `https://github.com/${REPO}/releases/download/v1.2.1/GoliathDownloadManager-1.2.1-portable-x64.zip`,
       },
       chrome: {
-        name: "goliath-chrome-1.2.0.zip",
+        name: "goliath-chrome-1.2.1.zip",
         size: 60033,
-        url: `https://github.com/${REPO}/releases/download/v1.2.0/goliath-chrome-1.2.0.zip`,
+        url: `https://github.com/${REPO}/releases/download/v1.2.1/goliath-chrome-1.2.1.zip`,
       },
       firefox: {
-        name: "goliath-firefox-1.2.0.xpi",
+        name: "goliath-firefox-1.2.1.xpi",
         size: 59748,
-        url: `https://github.com/${REPO}/releases/download/v1.2.0/goliath-firefox-1.2.0.xpi`,
+        url: `https://github.com/${REPO}/releases/download/v1.2.1/goliath-firefox-1.2.1.xpi`,
       },
     },
   };

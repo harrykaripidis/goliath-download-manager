@@ -1,6 +1,6 @@
 [package]
 name = "goliath-download-manager"
-version = "1.2.0"
+version = "1.2.1"
 description = "Goliath Download Manager — a fast, modern multi-threaded download manager"
 authors = ["Harris Karipidis"]
 license = "MIT"
