@@ -12,6 +12,7 @@ pub mod manager;
 pub mod models;
 pub mod probe;
 pub mod ratelimit;
+pub mod startup;
 pub mod updater;
 
 #[cfg(test)]
@@ -209,6 +210,10 @@ pub fn run() {
                 quitting: AtomicBool::new(false),
                 exe_dir,
             });
+
+            // Keep the Windows startup entry in sync with the saved setting
+            // (and pointed at the current executable for portable installs).
+            startup::sync(settings.launch_at_startup, &exe);
 
             setup_tray(app)?;
 

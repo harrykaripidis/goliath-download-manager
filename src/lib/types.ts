@@ -50,6 +50,7 @@ export interface Settings {
   browserCaptureEnabled: boolean;
   browserCaptureAutoStart: boolean;
   closeToTray: boolean;
+  launchAtStartup: boolean;
   startMinimized: boolean;
   autoResumeOnStartup: boolean;
   autoCheckUpdates: boolean;

@@ -346,6 +346,8 @@ export const el: { [K in keyof EnDictionary]: TranslationEntry } = {
   "settings.browserAutoStart.label": "Άμεση έναρξη καταγεγραμμένων λήψεων",
   "settings.browserAutoStart.hint": "Όταν είναι ανενεργό, οι σύνδεσμοι από το πρόγραμμα περιήγησης προστίθενται σε παύση.",
 
+  "settings.launchAtStartup.label": "Εκκίνηση με τα Windows",
+  "settings.launchAtStartup.hint": "Αυτόματη έναρξη του Goliath όταν συνδέεστε στα Windows. Συνδυάστε το με την «Ελαχιστοποιημένη εκκίνηση» για να ξεκινά διακριτικά στην περιοχή ειδοποιήσεων.",
   "settings.closeToTray.label": "Κλείσιμο στην περιοχή ειδοποιήσεων",
   "settings.closeToTray.hint": "Το κλείσιμο του παραθύρου κρατά τον Goliath σε λειτουργία στην περιοχή ειδοποιήσεων (system tray).",
   "settings.startMinimized.label": "Ελαχιστοποιημένη εκκίνηση",

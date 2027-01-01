@@ -1,6 +1,6 @@
 # Goliath Download Manager — Build Specification & Contracts
 
-> Version 1.1.3 · Source of truth for all agents working on this repository.
+> Version 1.1.4 · Source of truth for all agents working on this repository.
 
 ## 1. Product summary
 
@@ -33,7 +33,7 @@ Goliath Download Manager is a fast, modern desktop download manager (Windows-fir
 - App/product name: `Goliath Download Manager`
 - Main binary: `goliath-download-manager` (`mainBinaryName` in `tauri.conf.json`)
 - Bundle identifier: `com.goliath.downloadmanager`
-- Version: `1.1.3`
+- Version: `1.1.4`
 - Rust crate names: `goliath-download-manager` (in `src-tauri/`), `goliath-native-host` (in `native-host/`)
 - GitHub repo: `https://github.com/harrykaripidis/goliath-download-manager`
 - Default update manifest URL: `https://github.com/harrykaripidis/goliath-download-manager/releases/latest/download/latest.json`
@@ -106,6 +106,7 @@ interface Settings {
   browserCaptureEnabled: boolean;          // default true (downloads + suggestions)
   browserCaptureAutoStart: boolean;        // default true
   closeToTray: boolean;                    // default true
+  launchAtStartup: boolean;                // default false (Windows HKCU Run entry)
   startMinimized: boolean;                 // default false
   autoResumeOnStartup: boolean;            // default true
   autoCheckUpdates: boolean;               // default true
@@ -445,7 +446,7 @@ The frontend also uses `@tauri-apps/plugin-dialog` `open({ directory: true })` f
   - All/Active/Completed/category filters use the same list; empty states with custom inline SVG/logo illustration + helpful text + CTA.
   - **Link Grabber**: list/cards of grabbed links with source chip (Clipboard/Browser), filename/domain, size if known, time, Download + Dismiss actions, Clear all, “Read clipboard now”; info banner; empty state.
   - **Extensions**: hero card, integration status, install/uninstall buttons, two browser cards (Chrome, Firefox) with status, extension folder path, Copy path, Open folder, Open extensions page, step-by-step instructions (Chrome load unpacked; Firefox temporary add-on), notes about unpacked/manual installation and native host. Refresh status after install/uninstall.
-  - **Settings**: grouped sections with instant save + “Saved” indicator; controls: language, theme, download folder (+ Browse via dialog plugin), organize by category, close to tray, start minimized, auto-resume, auto-check updates, clipboard monitor, clipboard auto-download, browser capture + auto-start, max concurrent downloads, connections per download, min segment size, global speed limit (unlimited toggle + presets/input), category folder names, custom rules editor (add pattern/category/enabled, delete), update manifest URL advanced field. All with helper text.
+  - **Settings**: grouped sections with instant save + “Saved” indicator; controls: language, theme, download folder (+ Browse via dialog plugin), organize by category, launch at Windows startup, close to tray, start minimized, auto-resume, auto-check updates, clipboard monitor, clipboard auto-download, browser capture + auto-start, max concurrent downloads, connections per download, min segment size, global speed limit (unlimited toggle + presets/input), category folder names, custom rules editor (add pattern/category/enabled, delete), update manifest URL advanced field. All with helper text.
   - **About & Updates**: logo, version, description, GitHub link, check for updates button, auto-check toggle, update card (available version, notes, download progress bar, Download / Install & Restart buttons, errors), tech credits/license. Support `update://available` event to show a dot/banner.
 - **Add Download modal**: multiline URLs textarea (one per line, batch), live parsed count and validation hints, Paste from clipboard + Import .txt buttons, optional single-URL filename, category selector (Auto + categories), Start immediately toggle, submit creates downloads, loading/error states, closes and selects first created. Global Ctrl/Cmd+N opens; Esc closes.
 - Animations: fluid micro-interactions (hover lifts, press scale, icon transitions), modal spring (motion or CSS), view fade/slide, toast slide, detail panel slide, progress transitions, pulse on active download indicator, shimmering indeterminate bar when size unknown, counting/tabular numeric updates. Respect `prefers-reduced-motion`. Avoid jank: keep 350 ms event updates smooth.

@@ -327,6 +327,7 @@ pub struct Settings {
     pub browser_capture_enabled: bool,
     pub browser_capture_auto_start: bool,
     pub close_to_tray: bool,
+    pub launch_at_startup: bool,
     pub start_minimized: bool,
     pub auto_resume_on_startup: bool,
     pub auto_check_updates: bool,
@@ -352,6 +353,7 @@ impl Default for Settings {
             browser_capture_enabled: true,
             browser_capture_auto_start: true,
             close_to_tray: true,
+            launch_at_startup: false,
             start_minimized: false,
             auto_resume_on_startup: true,
             auto_check_updates: true,
@@ -383,6 +385,7 @@ pub struct SettingsPatch {
     pub browser_capture_enabled: Option<bool>,
     pub browser_capture_auto_start: Option<bool>,
     pub close_to_tray: Option<bool>,
+    pub launch_at_startup: Option<bool>,
     pub start_minimized: Option<bool>,
     pub auto_resume_on_startup: Option<bool>,
     pub auto_check_updates: Option<bool>,
@@ -454,6 +457,9 @@ impl Settings {
         }
         if let Some(v) = patch.close_to_tray {
             self.close_to_tray = v;
+        }
+        if let Some(v) = patch.launch_at_startup {
+            self.launch_at_startup = v;
         }
         if let Some(v) = patch.start_minimized {
             self.start_minimized = v;
@@ -851,6 +857,7 @@ mod tests {
             "browserCaptureEnabled",
             "browserCaptureAutoStart",
             "closeToTray",
+            "launchAtStartup",
             "startMinimized",
             "autoResumeOnStartup",
             "autoCheckUpdates",
@@ -874,6 +881,7 @@ mod tests {
         assert_eq!(value["globalSpeedLimitKbps"], 0);
         assert_eq!(value["language"], "en");
         assert_eq!(value["theme"], "dark");
+        assert_eq!(value["launchAtStartup"], false);
         assert_eq!(value["updateManifestUrl"], DEFAULT_UPDATE_MANIFEST_URL);
     }
 
@@ -888,7 +896,8 @@ mod tests {
                 "theme": "light",
                 "language": "el",
                 "globalSpeedLimitKbps": 128,
-                "organizeByCategory": false
+                "organizeByCategory": false,
+                "launchAtStartup": true
             }"#,
         )
         .unwrap();
@@ -898,6 +907,7 @@ mod tests {
         assert_eq!(patch.language, Some(Language::El));
         assert_eq!(patch.global_speed_limit_kbps, Some(128));
         assert_eq!(patch.organize_by_category, Some(false));
+        assert_eq!(patch.launch_at_startup, Some(true));
         assert!(patch.connections_per_download.is_none());
         let folders = patch.category_folders.clone().unwrap();
         assert_eq!(folders.get(&Category::Compressed).map(String::as_str), Some("Zips"));
@@ -907,6 +917,7 @@ mod tests {
         let mut settings = Settings::default();
         settings.apply_patch(patch).unwrap();
         assert_eq!(settings.max_concurrent_downloads, 5);
+        assert!(settings.launch_at_startup);
         assert_eq!(settings.theme, Theme::Light);
         // Replaced map is completed with defaults during normalization.
         assert_eq!(settings.category_folders.len(), 7);
@@ -987,6 +998,7 @@ mod tests {
         assert!(s.browser_capture_enabled);
         assert!(s.browser_capture_auto_start);
         assert!(s.close_to_tray);
+        assert!(!s.launch_at_startup);
         assert!(!s.start_minimized);
         assert!(s.auto_resume_on_startup);
         assert!(s.auto_check_updates);

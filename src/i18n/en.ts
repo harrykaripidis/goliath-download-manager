@@ -354,6 +354,8 @@ export const en = {
   "settings.browserAutoStart.label": "Start captured downloads immediately",
   "settings.browserAutoStart.hint": "When off, links captured from the browser are added as paused.",
 
+  "settings.launchAtStartup.label": "Launch at Windows startup",
+  "settings.launchAtStartup.hint": "Start Goliath automatically when you sign in to Windows. Combine it with Start minimized to stay quietly in the tray.",
   "settings.closeToTray.label": "Close to tray",
   "settings.closeToTray.hint": "Closing the window keeps Goliath running in the system tray.",
   "settings.startMinimized.label": "Start minimized",

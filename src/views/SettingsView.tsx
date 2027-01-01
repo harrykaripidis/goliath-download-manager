@@ -675,6 +675,17 @@ export function SettingsView({ settings, appInfo, onSave, onPickFolder }: Settin
         {/* Startup & window */}
         <SettingsCard icon={Power} title={t("settings.section.startup")}>
           <SettingRow
+            label={t("settings.launchAtStartup.label")}
+            hint={t("settings.launchAtStartup.hint")}
+            control={
+              <Switch
+                checked={settings.launchAtStartup}
+                onChange={(v) => void commit({ launchAtStartup: v })}
+                label={t("settings.launchAtStartup.label")}
+              />
+            }
+          />
+          <SettingRow
             label={t("settings.closeToTray.label")}
             hint={t("settings.closeToTray.hint")}
             control={

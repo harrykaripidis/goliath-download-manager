@@ -51,7 +51,7 @@ const CHROME_EXTENSION_ID = "joeegnkoklflfgmgdmjbedpndolidlob";
 const FIREFOX_EXTENSION_ID = "goliath@goliath-download-manager.app";
 
 const APP_INFO: AppInfo = {
-  version: "1.1.3",
+  version: "1.1.4",
   dataDir: DATA_DIR,
   defaultDownloadDir: DOWNLOAD_DIR,
   isPortable: false,
@@ -63,7 +63,7 @@ const APP_INFO: AppInfo = {
 };
 
 const MOCK_UPDATE: UpdateInfo = {
-  version: "1.1.3",
+  version: "1.1.4",
   notes:
     "• Smarter work-stealing segmentation for faster large downloads\n• New browser capture rules for video streams\n• Redesigned downloads list with per-segment progress\n• Greek and English interface refinements\n• Faster crash recovery and SHA-256 verified updates",
   pubDate: "2026-12-20T10:00:00Z",
@@ -184,6 +184,7 @@ function defaultSettings(): Settings {
     browserCaptureEnabled: true,
     browserCaptureAutoStart: true,
     closeToTray: true,
+    launchAtStartup: false,
     startMinimized: false,
     autoResumeOnStartup: true,
     autoCheckUpdates: true,
@@ -261,6 +262,7 @@ function normalizeSettings(input: Settings): Settings {
   next.browserCaptureEnabled = Boolean(next.browserCaptureEnabled);
   next.browserCaptureAutoStart = Boolean(next.browserCaptureAutoStart);
   next.closeToTray = Boolean(next.closeToTray);
+  next.launchAtStartup = Boolean(next.launchAtStartup);
   next.startMinimized = Boolean(next.startMinimized);
   next.autoResumeOnStartup = Boolean(next.autoResumeOnStartup);
   next.autoCheckUpdates = Boolean(next.autoCheckUpdates);

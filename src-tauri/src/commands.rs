@@ -65,7 +65,25 @@ pub async fn update_settings(
     state: State<'_, AppState>,
     patch: SettingsPatch,
 ) -> Result<Settings, String> {
-    state.manager.update_settings(patch)
+    let previous = state.manager.settings_snapshot();
+    let startup_toggle = patch.launch_at_startup;
+    if let Some(enabled) = startup_toggle {
+        let exe = std::env::current_exe()
+            .map_err(|e| format!("Could not locate the Goliath executable: {e}"))?;
+        crate::startup::set_enabled(enabled, &exe)?;
+    }
+    match state.manager.update_settings(patch) {
+        Ok(updated) => Ok(updated),
+        Err(err) => {
+            // Roll back the registry change if persisting the setting failed.
+            if startup_toggle.is_some() {
+                if let Ok(exe) = std::env::current_exe() {
+                    let _ = crate::startup::set_enabled(previous.launch_at_startup, &exe);
+                }
+            }
+            Err(err)
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
