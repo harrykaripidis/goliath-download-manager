@@ -22,6 +22,7 @@ import type {
   PendingConfirmation,
   Settings,
   SettingsPatch,
+  Theme,
   UnlistenFn,
 } from "./lib/types";
 import { BrandMark } from "./components/Brand";
@@ -52,12 +53,25 @@ const INITIAL_UPDATE_STATE: UpdateUiState = {
   applyError: null,
 };
 
+const THEME_ORDER: Theme[] = ["dark", "light", "minimalistic"];
+const THEME_META_COLORS: Record<Theme, string> = {
+  dark: "#070a12",
+  light: "#f1f4fa",
+  minimalistic: "#f4f4f2",
+};
+
+function nextTheme(current: Theme): Theme {
+  const index = THEME_ORDER.indexOf(current);
+  return THEME_ORDER[(index + 1) % THEME_ORDER.length];
+}
+
 function applySettingsToDocument(s: Settings): void {
   const root = document.documentElement;
   root.dataset.theme = s.theme;
+  root.dataset.accent = s.accentColor;
   root.lang = s.language;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", s.theme === "dark" ? "#070a12" : "#f1f4fa");
+  if (meta) meta.setAttribute("content", THEME_META_COLORS[s.theme] ?? THEME_META_COLORS.dark);
 }
 
 function Splash({ message }: { message: string }) {
@@ -237,7 +251,7 @@ function AppShell({ lang, setLang }: { lang: Language; setLang: (lang: Language)
 
   const handleToggleTheme = useCallback(() => {
     const current = settingsRef.current?.theme ?? "dark";
-    void saveSettings({ theme: current === "dark" ? "light" : "dark" }).catch(() => {});
+    void saveSettings({ theme: nextTheme(current) }).catch(() => {});
   }, [saveSettings]);
 
   const handlePickFolder = useCallback(async () => {
@@ -685,13 +699,15 @@ function AppShell({ lang, setLang }: { lang: Language; setLang: (lang: Language)
     };
   }, [setLang]);
 
-  // Apply theme + language to <html>.
+  // Apply theme, accent color + language to <html>.
   useEffect(() => {
     if (!settings) return;
-    document.documentElement.dataset.theme = settings.theme;
+    const root = document.documentElement;
+    root.dataset.theme = settings.theme;
+    root.dataset.accent = settings.accentColor;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", settings.theme === "dark" ? "#070a12" : "#f1f4fa");
-  }, [settings?.theme, settings]);
+    if (meta) meta.setAttribute("content", THEME_META_COLORS[settings.theme] ?? THEME_META_COLORS.dark);
+  }, [settings?.theme, settings?.accentColor, settings]);
 
   useEffect(() => {
     document.documentElement.lang = lang;

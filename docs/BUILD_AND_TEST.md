@@ -6,7 +6,7 @@ How to set up, run, test and package Goliath Download Manager on Windows.
 
 | Requirement | Details |
 |---|---|
-| Windows 10/11 x64 | Primary and only officially packaged target for 1.1.4 |
+| Windows 10/11 x64 | Primary and only officially packaged target for 1.2.0 |
 | Node.js 24+ | Includes npm; CI uses Node 24 |
 | Rust stable (MSVC) | `rustup default stable-msvc`; target `x86_64-pc-windows-msvc` (install with `rustup target add x86_64-pc-windows-msvc` if missing) |
 | Visual Studio 2022 Build Tools | Workload **Desktop development with C++** (MSVC v143 compiler + Windows 10/11 SDK) |
@@ -96,7 +96,7 @@ npm run build              # type-check + frontend production build -> dist/
 npm run extensions:build   # syncs shared files/icons, validates manifests, tests, writes extensions/dist/
 npm run sidecar:prepare    # builds native-host release + stages src-tauri/binaries/
 npm run tauri:build        # sidecar:prepare + tauri build -> app + NSIS installer
-npm run portable:make      # release/GoliathDownloadManager-1.1.4-portable-x64(.zip)
+npm run portable:make      # release/GoliathDownloadManager-1.2.0-portable-x64(.zip)
 npm run release:prepare    # stages installer + extensions, writes latest.json + SHA256SUMS.txt
 ```
 
@@ -158,15 +158,15 @@ Every missing input produces an actionable error (which file, which command buil
 
 ### Installer
 
-- Output: `src-tauri/target/release/bundle/nsis/Goliath Download Manager_1.1.4_x64-setup.exe` (Tauri's raw name), staged by `release.mjs` as `release/GoliathDownloadManager-1.1.4-Setup-x64.exe`.
+- Output: `src-tauri/target/release/bundle/nsis/Goliath Download Manager_1.2.0_x64-setup.exe` (Tauri's raw name), staged by `release.mjs` as `release/GoliathDownloadManager-1.2.0-Setup-x64.exe`.
 - Double-click and approve UAC. Installs to `C:\Program Files\Goliath Download Manager` with Start Menu shortcut, uninstall entry and the native host executable beside the app.
-- Silent install (used by the updater): `GoliathDownloadManager-1.1.4-Setup-x64.exe /S`. Elevation is requested through the installer manifest.
+- Silent install (used by the updater): `GoliathDownloadManager-1.2.0-Setup-x64.exe /S`. Elevation is requested through the installer manifest.
 - Uninstall from **Settings → Apps → Installed apps → Goliath Download Manager**.
 
 ### Portable
 
-- Output: `release/GoliathDownloadManager-1.1.4-portable-x64/` and `release/GoliathDownloadManager-1.1.4-portable-x64.zip`.
-- Contents: `goliath-download-manager.exe`, `goliath-native-host.exe`, `portable.flag`, `README.txt`, `LICENSE` inside the top-level folder `GoliathDownloadManager-1.1.4-portable-x64/`.
+- Output: `release/GoliathDownloadManager-1.2.0-portable-x64/` and `release/GoliathDownloadManager-1.2.0-portable-x64.zip`.
+- Contents: `goliath-download-manager.exe`, `goliath-native-host.exe`, `portable.flag`, `README.txt`, `LICENSE` inside the top-level folder `GoliathDownloadManager-1.2.0-portable-x64/`.
 - Extract anywhere writable and run `goliath-download-manager.exe`. No admin rights or installation needed.
 - The ZIP uses fixed timestamps, so rebuilding from identical inputs produces the same archive bytes.
 
@@ -177,10 +177,10 @@ Every missing input produces an actionable error (which file, which command buil
 | Frontend production bundle | `dist/` |
 | Staged native host sidecars | `src-tauri/binaries/goliath-native-host-x86_64-pc-windows-msvc.exe`, `src-tauri/binaries/goliath-native-host.exe` |
 | Main executable (release) | `src-tauri/target/release/goliath-download-manager.exe` (+ `goliath-native-host.exe` beside it) |
-| NSIS installer (raw) | `src-tauri/target/release/bundle/nsis/Goliath Download Manager_1.1.4_x64-setup.exe` |
-| Extension packages | `extensions/dist/goliath-chrome-1.1.4.zip`, `goliath-firefox-1.1.4.zip`, `goliath-firefox-1.1.4.xpi` |
-| Portable folder + ZIP | `release/GoliathDownloadManager-1.1.4-portable-x64/`, `release/GoliathDownloadManager-1.1.4-portable-x64.zip` |
-| Installer (canonical) | `release/GoliathDownloadManager-1.1.4-Setup-x64.exe` |
+| NSIS installer (raw) | `src-tauri/target/release/bundle/nsis/Goliath Download Manager_1.2.0_x64-setup.exe` |
+| Extension packages | `extensions/dist/goliath-chrome-1.2.0.zip`, `goliath-firefox-1.2.0.zip`, `goliath-firefox-1.2.0.xpi` |
+| Portable folder + ZIP | `release/GoliathDownloadManager-1.2.0-portable-x64/`, `release/GoliathDownloadManager-1.2.0-portable-x64.zip` |
+| Installer (canonical) | `release/GoliathDownloadManager-1.2.0-Setup-x64.exe` |
 | Updater manifest | `release/latest.json` |
 | Checksums | `release/SHA256SUMS.txt` |
 | App data (runtime) | `%APPDATA%\GoliathDownloadManager\` |

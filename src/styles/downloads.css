@@ -235,10 +235,10 @@
 }
 
 .dl-item.is-selected {
-  border-color: rgba(79, 124, 255, 0.55);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   background: var(--row-selected);
   box-shadow:
-    0 0 0 1px rgba(79, 124, 255, 0.2),
+    0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent),
     var(--shadow-md);
 }
 

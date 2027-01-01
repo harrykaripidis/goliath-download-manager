@@ -22,16 +22,39 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { useI18n } from "../i18n";
+import { useI18n, type TranslationKey } from "../i18n";
 import { CATEGORIES } from "../lib/categories";
 import { clamp, formatBandwidth, formatSpeed } from "../lib/format";
-import type { AppInfo, Category, CategoryRule, Language, Settings, SettingsPatch, Theme } from "../lib/types";
+import type {
+  AccentColor,
+  AppInfo,
+  Category,
+  CategoryRule,
+  Language,
+  Settings,
+  SettingsPatch,
+  Theme,
+} from "../lib/types";
 import { CategoryTile } from "../components/CategoryIcon";
 import { Switch, Segmented } from "../components/Switch";
 
 // Values are kilobits per second (matching settings.globalSpeedLimitKbps and the
 // backend's `kbps * 1024 / 8` bytes/sec conversion).
 const SPEED_PRESETS = [1024, 2048, 5120, 10240, 20480, 51200];
+
+const ACCENT_OPTIONS: Array<{ value: AccentColor; labelKey: TranslationKey; swatch: string }> = [
+  { value: "blue", labelKey: "settings.accentColor.blue", swatch: "#4f7cff" },
+  { value: "cyan", labelKey: "settings.accentColor.cyan", swatch: "#0891b2" },
+  { value: "violet", labelKey: "settings.accentColor.violet", swatch: "#7c3aed" },
+  { value: "emerald", labelKey: "settings.accentColor.emerald", swatch: "#059669" },
+  { value: "amber", labelKey: "settings.accentColor.amber", swatch: "#d97706" },
+  { value: "rose", labelKey: "settings.accentColor.rose", swatch: "#e11d48" },
+  {
+    value: "monochrome",
+    labelKey: "settings.accentColor.monochrome",
+    swatch: "linear-gradient(135deg, #94a3b8 0 50%, #334155 50% 100%)",
+  },
+];
 
 const FALLBACK_MANIFEST_URL =
   "https://github.com/harrykaripidis/goliath-download-manager/releases/latest/download/latest.json";
@@ -424,8 +447,44 @@ export function SettingsView({ settings, appInfo, onSave, onPickFolder }: Settin
                 options={[
                   { value: "dark", label: t("settings.theme.dark") },
                   { value: "light", label: t("settings.theme.light") },
+                  { value: "minimalistic", label: t("settings.theme.minimalistic") },
                 ]}
               />
+            }
+          />
+          <SettingRow
+            label={t("settings.accentColor.label")}
+            hint={t("settings.accentColor.hint")}
+            control={
+              <div
+                className="accent-picker"
+                role="group"
+                aria-label={t("settings.accentColor.label")}
+              >
+                {ACCENT_OPTIONS.map((opt) => {
+                  const active = settings.accentColor === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={`accent-option${active ? " is-active" : ""}`}
+                      aria-pressed={active}
+                      aria-label={t(opt.labelKey)}
+                      title={t(opt.labelKey)}
+                      onClick={() => {
+                        if (!active) void commit({ accentColor: opt.value });
+                      }}
+                    >
+                      <span
+                        className="accent-swatch"
+                        style={{ background: opt.swatch }}
+                        aria-hidden="true"
+                      />
+                      <span>{t(opt.labelKey)}</span>
+                    </button>
+                  );
+                })}
+              </div>
             }
           />
         </SettingsCard>

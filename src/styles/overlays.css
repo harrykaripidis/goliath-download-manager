@@ -280,10 +280,10 @@
 }
 
 .cat-pick.is-active {
-  border-color: rgba(79, 124, 255, 0.6);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
   background: var(--accent-soft);
   color: var(--text);
-  box-shadow: 0 0 0 2px rgba(79, 124, 255, 0.14);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 .cat-pick-label {

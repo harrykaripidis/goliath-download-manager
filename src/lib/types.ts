@@ -25,7 +25,15 @@ export type DownloadSource =
   | "extension"
   | "import";
 
-export type Theme = "dark" | "light";
+export type Theme = "dark" | "light" | "minimalistic";
+export type AccentColor =
+  | "blue"
+  | "cyan"
+  | "violet"
+  | "emerald"
+  | "amber"
+  | "rose"
+  | "monochrome";
 export type Language = "en" | "el";
 
 export interface CategoryRule {
@@ -38,6 +46,7 @@ export interface CategoryRule {
 export interface Settings {
   language: Language;
   theme: Theme;
+  accentColor: AccentColor;
   downloadDir: string;
   organizeByCategory: boolean;
   categoryFolders: Record<Category, string>;

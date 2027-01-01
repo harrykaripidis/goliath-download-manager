@@ -1,0 +1,314 @@
+/* ── Minimalistic theme overrides ────────────────────────────────────────────
+   Flat paper-like surfaces, no ambient glows, no decorative animations and
+   monochrome category icons. Accent colors still drive buttons and active
+   states, but the surrounding chrome stays quiet. */
+
+[data-theme="minimalistic"] .app::before,
+[data-theme="minimalistic"] .splash-glow,
+[data-theme="minimalistic"] .ext-hero-glow,
+[data-theme="minimalistic"] .about-hero-glow,
+[data-theme="minimalistic"] .new-download-shine,
+[data-theme="minimalistic"] .nav-dot-ping,
+[data-theme="minimalistic"] .titlebar::after,
+[data-theme="minimalistic"] .status-dock::before,
+[data-theme="minimalistic"] .connections-dock::before,
+[data-theme="minimalistic"] .modal-panel::before,
+[data-theme="minimalistic"] .ext-hero-ring,
+[data-theme="minimalistic"] .about-hero-art,
+[data-theme="minimalistic"] .empty-svg {
+  display: none;
+}
+
+/* Titlebar */
+[data-theme="minimalistic"] .titlebar {
+  background: var(--bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-theme="minimalistic"] .titlebar-logo {
+  filter: none;
+}
+[data-theme="minimalistic"] .brand-word {
+  background: none;
+  color: var(--text);
+  -webkit-text-fill-color: var(--text);
+}
+[data-theme="minimalistic"] .titlebar-sub,
+[data-theme="minimalistic"] .speed-pill,
+[data-theme="minimalistic"] .lang-switch {
+  background: transparent;
+}
+[data-theme="minimalistic"] .speed-pill.is-active {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+[data-theme="minimalistic"] .speed-pill.is-active .speed-pulse {
+  background: var(--accent);
+  animation: none;
+  box-shadow: none;
+}
+[data-theme="minimalistic"] .lang-active-pill {
+  background: var(--surface-3);
+  box-shadow: none;
+}
+
+/* Sidebar */
+[data-theme="minimalistic"] .sidebar {
+  background: var(--bg);
+}
+[data-theme="minimalistic"] .new-download {
+  background: var(--accent);
+  box-shadow: none;
+}
+[data-theme="minimalistic"] .new-download:hover {
+  background: var(--accent-strong);
+  box-shadow: none;
+  filter: none;
+  transform: none;
+}
+[data-theme="minimalistic"] .new-download-icon {
+  background: transparent;
+}
+[data-theme="minimalistic"] .new-download-kbd {
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.4);
+  color: #fff;
+}
+[data-theme="minimalistic"] .nav-item {
+  border-radius: var(--radius-sm);
+}
+[data-theme="minimalistic"] .nav-indicator {
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+[data-theme="minimalistic"] .nav-item.is-active::before {
+  display: none;
+}
+[data-theme="minimalistic"] .nav-item.is-active .nav-icon:not(:has(.cat-tile)) {
+  color: var(--text);
+}
+[data-theme="minimalistic"] .nav-dot {
+  background: var(--accent);
+  box-shadow: none;
+}
+[data-theme="minimalistic"] .nav-badge {
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+[data-theme="minimalistic"] .nav-item.is-active .nav-badge {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+/* Monochrome category tiles */
+[data-theme="minimalistic"] .cat-tile,
+[data-theme="minimalistic"] .cat-tile.is-muted {
+  color: var(--text-2);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+[data-theme="minimalistic"] .cat-tile.is-muted {
+  opacity: 0.55;
+}
+
+/* Buttons, switches & form controls */
+[data-theme="minimalistic"] .btn:hover:not(:disabled) {
+  transform: none;
+  filter: none;
+}
+[data-theme="minimalistic"] .btn-primary,
+[data-theme="minimalistic"] .btn-primary:hover:not(:disabled) {
+  background: var(--accent);
+  box-shadow: none;
+}
+[data-theme="minimalistic"] .btn-primary:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+[data-theme="minimalistic"] .btn-danger,
+[data-theme="minimalistic"] .btn-danger:hover:not(:disabled) {
+  background: var(--danger);
+  box-shadow: none;
+}
+[data-theme="minimalistic"] .btn-secondary {
+  background: var(--surface);
+}
+[data-theme="minimalistic"] .btn-secondary:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+[data-theme="minimalistic"] .switch.is-on {
+  background: var(--accent);
+  box-shadow: none;
+}
+[data-theme="minimalistic"] .switch-thumb {
+  box-shadow: none;
+}
+[data-theme="minimalistic"] .segmented-item.is-active {
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border);
+}
+[data-theme="minimalistic"] .soft-chip.is-limit,
+[data-theme="minimalistic"] .src-chip.src-clipboard {
+  color: var(--accent-text);
+}
+
+/* Cards, download rows & detail panel */
+[data-theme="minimalistic"] .card,
+[data-theme="minimalistic"] .dl-item {
+  box-shadow: none;
+}
+[data-theme="minimalistic"] .dl-item.is-selected {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+[data-theme="minimalistic"] .dl-item.is-selected::before {
+  background: var(--accent);
+}
+[data-theme="minimalistic"] .detail-panel,
+[data-theme="minimalistic"] .detail-head {
+  box-shadow: none;
+}
+[data-theme="minimalistic"] .detail-head {
+  background: var(--surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+@media (max-width: 1160px) {
+  [data-theme="minimalistic"] .detail-panel {
+    box-shadow: 0 0 0 1px var(--border);
+  }
+}
+
+/* Bottom docks */
+[data-theme="minimalistic"] .status-dock,
+[data-theme="minimalistic"] .connections-dock {
+  background: var(--bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-theme="minimalistic"] .conn-panel {
+  background: var(--surface);
+}
+[data-theme="minimalistic"] .dock-pulse.is-live {
+  background: var(--accent);
+  animation: none;
+}
+
+/* Quiet progress & monochrome segment map */
+[data-theme="minimalistic"] .pbar-fill,
+[data-theme="minimalistic"] .file-map-fill,
+[data-theme="minimalistic"] .conn-filemap-bar .file-map-fill,
+[data-theme="minimalistic"] .conn-seg-fill {
+  background: var(--accent);
+}
+[data-theme="minimalistic"] .pbar.is-downloading .pbar-fill::after,
+[data-theme="minimalistic"] .file-map-block.is-active .file-map-fill::after {
+  display: none;
+}
+[data-theme="minimalistic"] .pbar.is-paused .pbar-fill {
+  background: var(--text-3);
+  opacity: 0.45;
+}
+[data-theme="minimalistic"] .pbar.is-failed .pbar-fill {
+  background: var(--danger);
+}
+[data-theme="minimalistic"] .pbar.is-completed .pbar-fill {
+  background: var(--success);
+}
+[data-theme="minimalistic"] .file-map-block,
+[data-theme="minimalistic"] .conn-filemap-bar .file-map-block,
+[data-theme="minimalistic"] .conn-seg-track {
+  background: var(--track);
+  box-shadow: none;
+}
+[data-theme="minimalistic"] .conn-seg.is-active .conn-seg-track {
+  box-shadow: none;
+}
+
+/* Modals, overlays & toasts */
+[data-theme="minimalistic"] .modal-overlay {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-theme="minimalistic"] .modal-panel {
+  border-radius: var(--radius-lg);
+  box-shadow: 0 20px 50px -28px rgba(20, 20, 18, 0.28);
+}
+[data-theme="minimalistic"] .modal-head-icon {
+  background: var(--accent);
+  box-shadow: none;
+}
+[data-theme="minimalistic"] .toast {
+  box-shadow: none;
+}
+[data-theme="minimalistic"] .skel {
+  animation: none;
+  background: var(--surface-2);
+}
+
+/* Extensions, About & empty states */
+[data-theme="minimalistic"] .ext-hero {
+  border-color: var(--border);
+  background: var(--surface);
+}
+[data-theme="minimalistic"] .ext-hero-mark,
+[data-theme="minimalistic"] .about-mark {
+  box-shadow: none;
+}
+[data-theme="minimalistic"] .about-name {
+  background: none;
+  color: var(--text);
+  -webkit-text-fill-color: var(--text);
+}
+[data-theme="minimalistic"] .update-available {
+  border-color: var(--border);
+  background: var(--surface-2);
+}
+[data-theme="minimalistic"] .update-version-badge {
+  background: var(--accent);
+  box-shadow: none;
+}
+[data-theme="minimalistic"] .info-banner.tone-accent {
+  background: var(--surface-2);
+}
+[data-theme="minimalistic"] .empty-art {
+  width: 44px;
+  height: 44px;
+  margin-bottom: 14px;
+}
+[data-theme="minimalistic"] .empty-art-icon,
+[data-theme="minimalistic"] .empty-state.tone-violet .empty-art-icon,
+[data-theme="minimalistic"] .empty-state.tone-cyan .empty-art-icon {
+  position: static;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+/* Splash */
+[data-theme="minimalistic"] .splash-logo {
+  border-radius: 18px;
+  box-shadow: none;
+  animation: none;
+}
+[data-theme="minimalistic"] .splash-ring {
+  border-color: var(--border-strong);
+  border-top-color: var(--accent);
+  opacity: 0.8;
+  animation: none;
+}
+[data-theme="minimalistic"] .splash-bar {
+  background: var(--track);
+}
+[data-theme="minimalistic"] .splash-bar span {
+  width: 60%;
+  background: var(--accent);
+  animation: none;
+}
+[data-theme="minimalistic"] .status-downloading .status-dot {
+  background: var(--accent);
+  animation: none;
+}

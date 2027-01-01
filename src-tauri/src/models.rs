@@ -244,6 +244,20 @@ pub enum Theme {
     #[default]
     Dark,
     Light,
+    Minimalistic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum AccentColor {
+    #[default]
+    Blue,
+    Cyan,
+    Violet,
+    Emerald,
+    Amber,
+    Rose,
+    Monochrome,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -311,6 +325,7 @@ pub fn default_download_dir() -> String {
 pub struct Settings {
     pub language: Language,
     pub theme: Theme,
+    pub accent_color: AccentColor,
     pub download_dir: String,
     pub organize_by_category: bool,
     pub category_folders: BTreeMap<Category, String>,
@@ -340,6 +355,7 @@ impl Default for Settings {
         Settings {
             language: Language::En,
             theme: Theme::Dark,
+            accent_color: AccentColor::Blue,
             download_dir: default_download_dir(),
             organize_by_category: true,
             category_folders: default_category_folders(),
@@ -370,6 +386,7 @@ impl Default for Settings {
 pub struct SettingsPatch {
     pub language: Option<Language>,
     pub theme: Option<Theme>,
+    pub accent_color: Option<AccentColor>,
     pub download_dir: Option<String>,
     pub organize_by_category: Option<bool>,
     pub category_folders: Option<BTreeMap<Category, String>>,
@@ -406,6 +423,9 @@ impl Settings {
         }
         if let Some(v) = patch.theme {
             self.theme = v;
+        }
+        if let Some(v) = patch.accent_color {
+            self.accent_color = v;
         }
         if let Some(v) = patch.download_dir {
             let trimmed = v.trim();
@@ -865,6 +885,7 @@ mod tests {
             "customRules",
             "language",
             "theme",
+            "accentColor",
         ] {
             assert!(obj.contains_key(key), "missing settings key {key}");
         }
@@ -881,6 +902,7 @@ mod tests {
         assert_eq!(value["globalSpeedLimitKbps"], 0);
         assert_eq!(value["language"], "en");
         assert_eq!(value["theme"], "dark");
+        assert_eq!(value["accentColor"], "blue");
         assert_eq!(value["launchAtStartup"], false);
         assert_eq!(value["updateManifestUrl"], DEFAULT_UPDATE_MANIFEST_URL);
     }
@@ -893,17 +915,19 @@ mod tests {
                 "downloadDir": "D:\\Downloads",
                 "categoryFolders": {"compressed": "Zips"},
                 "customRules": [{"id": "r1", "pattern": ".zip", "category": "compressed", "enabled": true}],
-                "theme": "light",
                 "language": "el",
                 "globalSpeedLimitKbps": 128,
                 "organizeByCategory": false,
-                "launchAtStartup": true
+                "launchAtStartup": true,
+                "accentColor": "emerald",
+                "theme": "minimalistic"
             }"#,
         )
         .unwrap();
         assert_eq!(patch.max_concurrent_downloads, Some(5));
         assert_eq!(patch.download_dir.as_deref(), Some("D:\\Downloads"));
-        assert_eq!(patch.theme, Some(Theme::Light));
+        assert_eq!(patch.theme, Some(Theme::Minimalistic));
+        assert_eq!(patch.accent_color, Some(AccentColor::Emerald));
         assert_eq!(patch.language, Some(Language::El));
         assert_eq!(patch.global_speed_limit_kbps, Some(128));
         assert_eq!(patch.organize_by_category, Some(false));
@@ -918,7 +942,8 @@ mod tests {
         settings.apply_patch(patch).unwrap();
         assert_eq!(settings.max_concurrent_downloads, 5);
         assert!(settings.launch_at_startup);
-        assert_eq!(settings.theme, Theme::Light);
+        assert_eq!(settings.theme, Theme::Minimalistic);
+        assert_eq!(settings.accent_color, AccentColor::Emerald);
         // Replaced map is completed with defaults during normalization.
         assert_eq!(settings.category_folders.len(), 7);
         assert_eq!(settings.category_folders.get(&Category::Compressed).map(String::as_str), Some("Zips"));

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { Moon, Sun } from "lucide-react";
+import { Circle, Moon, Sun } from "lucide-react";
 import { useI18n } from "../i18n";
 import { formatSpeed } from "../lib/format";
 import { windowControls } from "../lib/api";
@@ -85,7 +85,13 @@ export function Titlebar({ totalSpeed, language, theme, onLanguage, onToggleThem
     };
   }, []);
 
-  const themeLabel = theme === "dark" ? t("titlebar.themeToLight") : t("titlebar.themeToDark");
+  const next = theme === "dark" ? "light" : theme === "light" ? "minimalistic" : "dark";
+  const themeLabel =
+    next === "light"
+      ? t("titlebar.themeToLight")
+      : next === "minimalistic"
+        ? t("titlebar.themeToMinimalistic")
+        : t("titlebar.themeToDark");
 
   return (
     <header
@@ -159,7 +165,13 @@ export function Titlebar({ totalSpeed, language, theme, onLanguage, onToggleThem
             animate={{ rotate: 0, opacity: 1, scale: 1 }}
             transition={{ type: "spring", stiffness: 380, damping: 22 }}
           >
-            {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+            {theme === "dark" ? (
+              <Sun size={17} />
+            ) : theme === "light" ? (
+              <Moon size={17} />
+            ) : (
+              <Circle size={17} />
+            )}
           </motion.span>
         </button>
 
